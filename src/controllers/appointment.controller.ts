@@ -2,6 +2,8 @@ import { Request, Response } from 'express';
 import appointmentService from '../services/appointment.service';
 import competitionService from '../services/competition.service';
 import prisma from '../config/prisma';
+import countryConfigService from '../services/country-config.service';
+import { getTodayYmdInTimezone, parseYmdAsUtcDate, appointmentStorageYmd } from '../utils/timezone';
 
 class AppointmentController {
   async getMyAppointments(req: Request, res: Response): Promise<void> {
@@ -78,10 +80,9 @@ class AppointmentController {
 
       // Parsear la fecha
       const dateStr = date as string;
-      const [year, month, day] = dateStr.split('-').map(Number);
-      const dateObj = new Date(year, month - 1, day);
+      const dateObj = parseYmdAsUtcDate(dateStr);
 
-      if (isNaN(dateObj.getTime())) {
+      if (!dateObj) {
         res.status(400).json({
           success: false,
           message: 'Formato de fecha inválido. Use YYYY-MM-DD',
@@ -89,10 +90,22 @@ class AppointmentController {
         return;
       }
 
-      // Validar que la fecha no sea en el pasado
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      if (dateObj < today) {
+      const barberForTz = await prisma.barber.findUnique({
+        where: { id: barberId as string },
+        select: { country: true },
+      });
+      if (!barberForTz) {
+        res.status(404).json({
+          success: false,
+          message: 'Barbero no encontrado',
+        });
+        return;
+      }
+
+      const barberTz = await countryConfigService.getTimezone(barberForTz.country);
+      const todayBarberYmd = getTodayYmdInTimezone(barberTz);
+      const dateNorm = appointmentStorageYmd(dateObj);
+      if (dateNorm.localeCompare(todayBarberYmd) < 0) {
         res.status(400).json({
           success: false,
           message: 'No se pueden crear citas en fechas pasadas',
@@ -130,6 +143,8 @@ class AppointmentController {
       // Manejar errores específicos
       if (message.includes('no está disponible') || message.includes('ya está reservado')) {
         res.status(409).json({ success: false, message });
+      } else if (message.includes('no válido')) {
+        res.status(400).json({ success: false, message });
       } else {
         res.status(500).json({ success: false, message });
       }
@@ -471,36 +486,44 @@ class AppointmentController {
 
       // Parsear fecha o usar hoy por defecto
       let targetDate: Date;
+      let targetDateYmd: string;
       if (dateParam) {
-        const [year, month, day] = dateParam.split('-').map(Number);
-        targetDate = new Date(year, month - 1, day);
+        const parsedDate = parseYmdAsUtcDate(dateParam);
 
-        if (isNaN(targetDate.getTime())) {
+        if (!parsedDate) {
           res.status(400).json({
             success: false,
             message: 'Invalid date format. Use YYYY-MM-DD',
           });
           return;
         }
+
+        targetDate = parsedDate;
+        targetDateYmd = appointmentStorageYmd(targetDate);
       } else {
-        // Usar hoy por defecto
-        targetDate = new Date();
-        targetDate.setHours(0, 0, 0, 0);
+        const barber = await prisma.barber.findUnique({
+          where: { id: barberId },
+          select: { country: true },
+        });
+        if (!barber) {
+          res.status(404).json({
+            success: false,
+            message: 'Barbero no encontrado',
+          });
+          return;
+        }
+
+        targetDateYmd = getTodayYmdInTimezone(await countryConfigService.getTimezone(barber.country));
+        targetDate = parseYmdAsUtcDate(targetDateYmd)!;
       }
 
       // Obtener citas del barbero para la fecha especificada
       const appointments = await appointmentService.getAppointmentsByBarberId(barberId);
 
       // Filtrar por fecha y ordenar por hora
-      const dayStart = new Date(targetDate);
-      dayStart.setHours(0, 0, 0, 0);
-      const dayEnd = new Date(targetDate);
-      dayEnd.setHours(23, 59, 59, 999);
-
       const dayAppointments = appointments
         .filter((apt: any) => {
-          const aptDate = new Date(apt.date);
-          return aptDate >= dayStart && aptDate <= dayEnd;
+          return apt.dateYmd === targetDateYmd;
         })
         .sort((a: any, b: any) => {
           // Ordenar por hora (formato HH:MM)
@@ -511,7 +534,7 @@ class AppointmentController {
         success: true,
         data: {
           barberId,
-          date: dateParam || targetDate.toISOString().split('T')[0],
+          date: targetDateYmd,
           appointments: dayAppointments,
           count: dayAppointments.length,
         },

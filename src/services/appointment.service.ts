@@ -4,6 +4,12 @@ import { emitToBarberRoom } from '../socket/socket.server';
 import { AppointmentCreatedData, AppointmentUpdatedData, AppointmentCancelledData, AppointmentPaymentVerifiedData } from '../socket/socket.types';
 import notificationService from './notification.service';
 import { formatDateTimeInSpanish } from '../utils/date-formatter';
+import countryConfigService from './country-config.service';
+import { appointmentStorageYmd, startOfUtcDay, endOfUtcDay } from '../utils/timezone';
+import {
+  resolvePaymentMethodDisplay,
+  validatePaymentSelectionForBarber,
+} from '../utils/appointment-payment';
 
 export class AppointmentService {
   async getAppointmentsByUserId(userId: string) {
@@ -21,6 +27,7 @@ export class AppointmentService {
             location: true,
             latitude: true,
             longitude: true,
+            country: true,
           },
         },
         service: {
@@ -45,9 +52,11 @@ export class AppointmentService {
           select: { avatar: true, avatarSeed: true, phone: true },
         }) as { avatar: string | null; avatarSeed: string | null; phone: string | null } | null;
 
+        const barberTz = await countryConfigService.getTimezone(barber.country);
         return {
           id: appointment.id,
           barberId: appointment.barberId,
+          dateYmd: appointmentStorageYmd(appointment.date),
           barber: {
             id: barber.id,
             name: barber.name,
@@ -59,6 +68,8 @@ export class AppointmentService {
             latitude: barber.latitude,
             longitude: barber.longitude,
             phone: user?.phone || null,
+            country: barber.country ?? null,
+            timezone: barberTz,
           },
           service: appointment.service ? {
             id: appointment.service.id,
@@ -104,9 +115,17 @@ export class AppointmentService {
       },
     });
 
+    const barberRec = await prisma.barber.findUnique({
+      where: { id: barberId },
+      select: { country: true },
+    });
+    const shopTz = await countryConfigService.getTimezone(barberRec?.country);
+
     return appointments.map((appointment: any) => ({
       id: appointment.id,
       userId: appointment.userId,
+      dateYmd: appointmentStorageYmd(appointment.date),
+      barberTimezone: shopTz,
       client: appointment.user ? {
         id: appointment.user.id,
         name: appointment.user.name,
@@ -156,6 +175,11 @@ export class AppointmentService {
       throw new Error('Debe proporcionar un userId o un nombre de cliente');
     }
 
+    const validatedPayment = await validatePaymentSelectionForBarber(
+      data.barberId,
+      data.paymentMethod,
+    );
+
     // Usar transacción para prevenir race conditions
     return await prisma.$transaction(async (tx: any) => {
       // 1. Verificar que el slot esté disponible
@@ -176,8 +200,8 @@ export class AppointmentService {
         where: {
           barberId: data.barberId,
           date: {
-            gte: new Date(data.date.getFullYear(), data.date.getMonth(), data.date.getDate(), 0, 0, 0, 0),
-            lte: new Date(data.date.getFullYear(), data.date.getMonth(), data.date.getDate(), 23, 59, 59, 999),
+            gte: startOfUtcDay(data.date),
+            lte: endOfUtcDay(data.date),
           },
           time: data.time,
           status: {
@@ -198,9 +222,10 @@ export class AppointmentService {
           userId: data.userId || null,
           barberId: data.barberId,
           serviceId: data.serviceId || null,
-          date: new Date(data.date.getFullYear(), data.date.getMonth(), data.date.getDate()),
+          date: startOfUtcDay(data.date),
           time: data.time,
-          paymentMethod: data.paymentMethod,
+          paymentMethod: validatedPayment.legacyPaymentMethodId,
+          barberPaymentOptionId: validatedPayment.barberPaymentOptionId,
           paymentProof: data.paymentProof || null,
           paymentStatus: data.paymentProof ? 'PENDING' : null,
           notes: data.notes || null,
@@ -225,16 +250,13 @@ export class AppointmentService {
         select: { avatar: true, avatarSeed: true, phone: true },
       }) as { avatar: string | null; avatarSeed: string | null; phone: string | null } | null;
 
-      // Get payment method name if paymentMethod ID exists
-      let paymentMethodName = null;
-      if (appointment.paymentMethod) {
-        const paymentMethod = await tx.paymentMethod.findUnique({
-          where: { id: appointment.paymentMethod },
-          select: { name: true },
-        });
-        paymentMethodName = paymentMethod?.name || null;
-      }
+      const { paymentMethodName } = await resolvePaymentMethodDisplay(
+        appointment.barberPaymentOptionId,
+        appointment.paymentMethod,
+        tx,
+      );
 
+      const barberTzResolved = await countryConfigService.getTimezone(barber.country);
       const appointmentData = {
         id: appointment.id,
         barberId: appointment.barberId,
@@ -242,6 +264,7 @@ export class AppointmentService {
         userId: appointment.userId,
         clientName: appointment.clientName,
         clientPhone: appointment.clientPhone,
+        dateYmd: appointmentStorageYmd(appointment.date),
         barber: {
           id: barber.id,
           name: barber.name,
@@ -252,6 +275,8 @@ export class AppointmentService {
           avatarSeed: user?.avatarSeed || null,
           location: barber.location,
           phone: user?.phone || null,
+          country: barber.country ?? null,
+          timezone: barberTzResolved,
         },
         service: appointment.service ? {
           id: appointment.service.id,
@@ -416,15 +441,10 @@ export class AppointmentService {
           select: { avatar: true, avatarSeed: true, phone: true },
         }) as { avatar: string | null; avatarSeed: string | null; phone: string | null } | null;
 
-        // Get payment method name if paymentMethod ID exists
-        let paymentMethodName = null;
-        if (appointment.paymentMethod) {
-          const paymentMethod = await prisma.paymentMethod.findUnique({
-            where: { id: appointment.paymentMethod },
-            select: { name: true },
-          });
-          paymentMethodName = paymentMethod?.name || null;
-        }
+        const { paymentMethodName } = await resolvePaymentMethodDisplay(
+          appointment.barberPaymentOptionId,
+          appointment.paymentMethod,
+        );
 
         // Get active promotion for this barber at the time of the appointment
         const appointmentDate = new Date(appointment.date);
@@ -538,15 +558,10 @@ export class AppointmentService {
       select: { avatar: true, avatarSeed: true, phone: true },
     }) as { avatar: string | null; avatarSeed: string | null; phone: string | null } | null;
 
-    // Get payment method name if paymentMethod ID exists
-    let paymentMethodName = null;
-    if (appointment.paymentMethod) {
-      const paymentMethod = await prisma.paymentMethod.findUnique({
-        where: { id: appointment.paymentMethod },
-        select: { name: true },
-      });
-      paymentMethodName = paymentMethod?.name || null;
-    }
+    const { paymentMethodName } = await resolvePaymentMethodDisplay(
+      appointment.barberPaymentOptionId,
+      appointment.paymentMethod,
+    );
 
     // Get active promotion for this barber at the time of the appointment
     const appointmentDate = new Date(appointment.date);
@@ -677,15 +692,10 @@ export class AppointmentService {
 
     const enrichedAppointments = await Promise.all(
       appointments.map(async (appointment: any) => {
-        // Get payment method name if paymentMethod ID exists
-        let paymentMethodName = null;
-        if (appointment.paymentMethod) {
-          const paymentMethod = await prisma.paymentMethod.findUnique({
-            where: { id: appointment.paymentMethod },
-            select: { name: true },
-          });
-          paymentMethodName = paymentMethod?.name || null;
-        }
+        const { paymentMethodName } = await resolvePaymentMethodDisplay(
+          appointment.barberPaymentOptionId,
+          appointment.paymentMethod,
+        );
 
         // Get active promotion for this barber at the time of the appointment
         const appointmentDate = new Date(appointment.date);
@@ -799,15 +809,10 @@ export class AppointmentService {
       select: { avatar: true, avatarSeed: true },
     });
 
-    // Get payment method name if paymentMethod ID exists
-    let paymentMethodName = null;
-    if (appointment.paymentMethod) {
-      const paymentMethod = await prisma.paymentMethod.findUnique({
-        where: { id: appointment.paymentMethod },
-        select: { name: true },
-      });
-      paymentMethodName = paymentMethod?.name || null;
-    }
+    const { paymentMethodName } = await resolvePaymentMethodDisplay(
+      appointment.barberPaymentOptionId,
+      appointment.paymentMethod,
+    );
 
     // Get active promotion for this barber at the time of the appointment
     const appointmentDate = new Date(appointment.date);
@@ -1009,15 +1014,10 @@ export class AppointmentService {
       select: { avatar: true, avatarSeed: true },
     });
 
-    // Get payment method name if paymentMethod ID exists
-    let paymentMethodName = null;
-    if (appointment.paymentMethod) {
-      const paymentMethod = await prisma.paymentMethod.findUnique({
-        where: { id: appointment.paymentMethod },
-        select: { name: true },
-      });
-      paymentMethodName = paymentMethod?.name || null;
-    }
+    const { paymentMethodName } = await resolvePaymentMethodDisplay(
+      appointment.barberPaymentOptionId,
+      appointment.paymentMethod,
+    );
 
     const appointmentData = {
       id: appointment.id,

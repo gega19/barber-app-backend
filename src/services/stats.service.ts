@@ -1,4 +1,13 @@
 import prisma from '../config/prisma';
+import { appointmentStorageYmd, startOfUtcDay } from '../utils/timezone';
+
+function getUtcMonthKey(date: Date): string {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function getCurrentUtcMonth(monthOffset = 0): Date {
+  return new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + monthOffset, 1, 0, 0, 0, 0));
+}
 
 export interface DashboardStats {
   totalUsers: number;
@@ -92,10 +101,7 @@ class StatsService {
    * Obtiene estadísticas de citas por mes (últimos 6 meses)
    */
   async getAppointmentsByMonth(): Promise<Array<{ month: string; count: number }>> {
-    const sixMonthsAgo = new Date();
-    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
-    sixMonthsAgo.setDate(1); // Primer día del mes
-    sixMonthsAgo.setHours(0, 0, 0, 0);
+    const sixMonthsAgo = getCurrentUtcMonth(-5);
 
     const appointments = await prisma.appointment.findMany({
       where: {
@@ -113,20 +119,18 @@ class StatsService {
     const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
     appointments.forEach((appointment) => {
-      const date = new Date(appointment.date);
-      const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+      const monthKey = getUtcMonthKey(appointment.date);
       monthMap.set(monthKey, (monthMap.get(monthKey) || 0) + 1);
     });
 
     // Generar los últimos 6 meses
     const result: Array<{ month: string; count: number }> = [];
     for (let i = 5; i >= 0; i--) {
-      const date = new Date();
-      date.setMonth(date.getMonth() - i);
-      const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-      const monthName = monthNames[date.getMonth()];
+      const date = getCurrentUtcMonth(-i);
+      const monthKey = getUtcMonthKey(date);
+      const monthName = monthNames[date.getUTCMonth()];
       result.push({
-        month: `${monthName} ${date.getFullYear()}`,
+        month: `${monthName} ${date.getUTCFullYear()}`,
         count: monthMap.get(monthKey) || 0,
       });
     }
@@ -138,10 +142,7 @@ class StatsService {
    * Obtiene ingresos por mes (últimos 6 meses)
    */
   async getRevenueByMonth(): Promise<Array<{ month: string; revenue: number }>> {
-    const sixMonthsAgo = new Date();
-    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
-    sixMonthsAgo.setDate(1);
-    sixMonthsAgo.setHours(0, 0, 0, 0);
+    const sixMonthsAgo = getCurrentUtcMonth(-5);
 
     const completedAppointments = await prisma.appointment.findMany({
       where: {
@@ -164,8 +165,7 @@ class StatsService {
     const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
     completedAppointments.forEach((appointment) => {
-      const date = new Date(appointment.date);
-      const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+      const monthKey = getUtcMonthKey(appointment.date);
       const revenue = appointment.barber?.price || 0;
       monthMap.set(monthKey, (monthMap.get(monthKey) || 0) + revenue);
     });
@@ -173,12 +173,11 @@ class StatsService {
     // Generar los últimos 6 meses
     const result: Array<{ month: string; revenue: number }> = [];
     for (let i = 5; i >= 0; i--) {
-      const date = new Date();
-      date.setMonth(date.getMonth() - i);
-      const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-      const monthName = monthNames[date.getMonth()];
+      const date = getCurrentUtcMonth(-i);
+      const monthKey = getUtcMonthKey(date);
+      const monthName = monthNames[date.getUTCMonth()];
       result.push({
-        month: `${monthName} ${date.getFullYear()}`,
+        month: `${monthName} ${date.getUTCFullYear()}`,
         revenue: Math.round((monthMap.get(monthKey) || 0) * 100) / 100,
       });
     }

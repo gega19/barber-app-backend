@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 
-export type UserRole = 'ADMIN' | 'CLIENT' | 'USER' | 'BARBERSHOP';
+export type UserRole = 'ADMIN' | 'CLIENT' | 'USER' | 'BARBERSHOP' | 'BARBER';
 
 /**
  * Middleware para verificar que el usuario tenga uno de los roles permitidos

@@ -7,8 +7,9 @@ class WorkplaceController {
       const page = parseInt(req.query.page as string) || 1;
       const limit = parseInt(req.query.limit as string) || 10;
       const search = req.query.search as string | undefined;
+      const country = req.query.country as string | undefined;
 
-      const result = await workplaceService.getAllWorkplaces(page, limit, search);
+      const result = await workplaceService.getAllWorkplaces(page, limit, search, country);
       res.status(200).json({
         success: true,
         data: result.workplaces,
@@ -23,12 +24,13 @@ class WorkplaceController {
   async getWorkplaces(req: Request, res: Response): Promise<void> {
     try {
       const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
+      const country = req.query.country as string | undefined;
       
       let workplaces;
       if (limit && limit > 0) {
-        workplaces = await workplaceService.getTrendingWorkplaces(limit);
+        workplaces = await workplaceService.getTrendingWorkplaces(limit, country);
       } else {
-        workplaces = await workplaceService.getWorkplaces();
+        workplaces = await workplaceService.getWorkplaces(country);
       }
       
       res.status(200).json({
@@ -45,7 +47,8 @@ class WorkplaceController {
     try {
       const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 10;
       const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : 0;
-      const result = await workplaceService.getBestWorkplacesWithTotal(limit, offset);
+      const country = req.query.country as string | undefined;
+      const result = await workplaceService.getBestWorkplacesWithTotal(limit, offset, country);
 
       res.status(200).json({
         success: true,
@@ -65,6 +68,7 @@ class WorkplaceController {
   async searchWorkplaces(req: Request, res: Response): Promise<void> {
     try {
       const q = req.query.q as string | undefined;
+      const country = req.query.country as string | undefined;
       if (!q || typeof q !== 'string' || !q.trim()) {
         res.status(400).json({
           success: false,
@@ -72,7 +76,7 @@ class WorkplaceController {
         });
         return;
       }
-      const workplaces = await workplaceService.searchWorkplaces(q);
+      const workplaces = await workplaceService.searchWorkplaces(q, country);
       res.status(200).json({
         success: true,
         data: workplaces,
@@ -274,7 +278,8 @@ class WorkplaceController {
         return;
       }
 
-      const workplaces = await workplaceService.getNearbyWorkplaces(lat, lng, radius);
+      const country = req.query.country as string | undefined;
+      const workplaces = await workplaceService.getNearbyWorkplaces(lat, lng, radius, country);
 
       res.status(200).json({
         success: true,

@@ -35,8 +35,8 @@ class BarberDashboardController {
     try {
       const { barberId } = req.params;
       const now = new Date();
-      const month = parseInt(req.query.month as string) || now.getMonth() + 1;
-      const year  = parseInt(req.query.year  as string) || now.getFullYear();
+      const month = parseInt(req.query.month as string) || now.getUTCMonth() + 1;
+      const year  = parseInt(req.query.year  as string) || now.getUTCFullYear();
 
       if (month < 1 || month > 12) {
         res.status(400).json({ success: false, message: 'Month must be between 1 and 12' });
@@ -94,8 +94,8 @@ class BarberDashboardController {
     try {
       const { barberId } = req.params;
       const now = new Date();
-      const month = parseInt(req.query.month as string) || now.getMonth() + 1;
-      const year  = parseInt(req.query.year  as string) || now.getFullYear();
+      const month = parseInt(req.query.month as string) || now.getUTCMonth() + 1;
+      const year  = parseInt(req.query.year  as string) || now.getUTCFullYear();
 
       const data = await barberDashboardService.getClientStats(barberId, month, year);
       res.status(200).json({ success: true, data });
@@ -147,8 +147,8 @@ class BarberDashboardController {
     try {
       const { barberId } = req.params;
       const now = new Date();
-      const month = parseInt(req.query.month as string) || now.getMonth() + 1;
-      const year  = parseInt(req.query.year  as string) || now.getFullYear();
+      const month = parseInt(req.query.month as string) || now.getUTCMonth() + 1;
+      const year  = parseInt(req.query.year  as string) || now.getUTCFullYear();
 
       const data = await barberDashboardService.getPeakHours(barberId, month, year);
       res.status(200).json({ success: true, data });
@@ -181,8 +181,8 @@ class BarberDashboardController {
     try {
       const { barberId } = req.params;
       const now = new Date();
-      const month = parseInt(req.query.month as string) || now.getMonth() + 1;
-      const year  = parseInt(req.query.year  as string) || now.getFullYear();
+      const month = parseInt(req.query.month as string) || now.getUTCMonth() + 1;
+      const year  = parseInt(req.query.year  as string) || now.getUTCFullYear();
 
       const data = await barberDashboardService.getRevenueByPaymentMethod(barberId, month, year);
       res.status(200).json({ success: true, data });
@@ -215,8 +215,8 @@ class BarberDashboardController {
     try {
       const { barberId } = req.params;
       const now = new Date();
-      const month = parseInt(req.query.month as string) || now.getMonth() + 1;
-      const year  = parseInt(req.query.year  as string) || now.getFullYear();
+      const month = parseInt(req.query.month as string) || now.getUTCMonth() + 1;
+      const year  = parseInt(req.query.year  as string) || now.getUTCFullYear();
 
       const data = await barberDashboardService.getRevenueByDayOfWeek(barberId, month, year);
       res.status(200).json({ success: true, data });

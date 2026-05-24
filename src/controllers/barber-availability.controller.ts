@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import barberAvailabilityService from '../services/barber-availability.service';
+import { parseYmdAsUtcDate } from '../utils/timezone';
 
 class BarberAvailabilityController {
   async getMyAvailability(req: Request, res: Response): Promise<void> {
@@ -113,10 +114,9 @@ class BarberAvailabilityController {
 
       // Parsear la fecha correctamente (YYYY-MM-DD)
       const dateStr = date as string;
-      const [year, month, day] = dateStr.split('-').map(Number);
-      const dateObj = new Date(year, month - 1, day); // month - 1 porque Date usa 0-11
+      const dateObj = parseYmdAsUtcDate(dateStr);
       
-      if (isNaN(dateObj.getTime())) {
+      if (!dateObj) {
         res.status(400).json({
           success: false,
           message: 'Invalid date format',

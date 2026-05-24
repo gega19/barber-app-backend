@@ -30,9 +30,15 @@ export class AuthController {
   async login(req: Request, res: Response): Promise<void> {
     try {
       const data: LoginDto = req.body;
-      
       const result = await authService.login(data);
-      
+      // Si el usuario autenticado no tiene país preferido, guardar sugerido si es válido
+      if (!result.user.country) {
+        const suggested = req.suggestedCountry;
+        const savedCountry = await authService.savePreferredCountryIfValid(result.user.id, suggested);
+        if (savedCountry) {
+          result.user.country = savedCountry;
+        }
+      }
       res.status(200).json({
         success: true,
         data: result,
@@ -129,7 +135,6 @@ export class AuthController {
   async getCurrentUser(req: Request, res: Response): Promise<void> {
     try {
       const userId = req.user?.userId;
-      
       if (!userId) {
         res.status(401).json({
           success: false,
@@ -137,9 +142,15 @@ export class AuthController {
         });
         return;
       }
-      
-      const user = await authService.getCurrentUser(userId);
-      
+      let user = await authService.getCurrentUser(userId);
+      // Si el usuario autenticado no tiene país preferido, guardar sugerido si es válido
+      if (user && !user.country) {
+        const suggested = req.suggestedCountry;
+        const savedCountry = await authService.savePreferredCountryIfValid(user.id, suggested);
+        if (savedCountry) {
+          user = { ...user, country: savedCountry };
+        }
+      }
       if (!user) {
         res.status(404).json({
           success: false,
@@ -147,10 +158,12 @@ export class AuthController {
         });
         return;
       }
-      
       res.status(200).json({
         success: true,
-        data: user,
+        data: {
+          ...user,
+          suggestedCountry: !user.country ? req.suggestedCountry : undefined,
+        },
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to get user';

@@ -21,6 +21,11 @@ enum CompetitionPeriodStatus {
   CLOSED
 }
 
+enum BarberPaymentOptionKind {
+  TEMPLATE
+  CUSTOM
+}
+
 model User {
   id               String         @id @default(cuid())
   email            String         @unique
@@ -92,6 +97,7 @@ model Workplace {
   reviews     Int             @default(0)
   instagramUrl String?
   tiktokUrl   String?
+  country     String?         @default("VE")  // ISO 3166-1 alpha-2
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
   barbers     Barber[]
@@ -125,9 +131,11 @@ model Barber {
   tiktokUrl       String?
   wallScore       Float         @default(0)
   wallScoreUpdatedAt DateTime?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
-  appointments    Appointment[]
+  country           String?       @default("VE")  // ISO 3166-1 alpha-2
+  priceCurrencyCode String?       // ISO 4217, FK a supported_currencies
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  appointments      Appointment[]
   favorites       FavoriteBarber[]
   portfolio       BarberMedia[]
   workplaceRef    Workplace?    @relation(fields: [workplaceId], references: [id])
@@ -140,6 +148,8 @@ model Barber {
   courses         BarberCourse[]
   periodPoints    BarberPeriodPoints[]
   winnerPeriods   CompetitionPeriod[]  @relation("CompetitionWinner")
+  priceCurrency   SupportedCurrency?   @relation(fields: [priceCurrencyCode], references: [code], onDelete: SetNull)
+  paymentOptions  BarberPaymentOption[]
 
   @@map("barbers")
 }
@@ -246,18 +256,20 @@ model Appointment {
   serviceId     String?
   date          DateTime
   time          String
-  status        String   @default("PENDING")
-  paymentMethod String?
-  paymentStatus String?  @default("PENDING") // PENDING, VERIFIED, REJECTED
+  status                 String   @default("PENDING")
+  paymentMethod          String?  // legacy: id de payment_methods global
+  barberPaymentOptionId  String?  // id de barber_payment_options
+  paymentStatus          String?  @default("PENDING") // PENDING, VERIFIED, REJECTED
   paymentProof  String?  // URL del comprobante de pago
   notes         String?
   reminder24hSentAt DateTime?
   reminder1hSentAt  DateTime?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
-  barber        Barber   @relation(fields: [barberId], references: [id], onDelete: Cascade)
-  user          User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  service       Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  barber                 Barber   @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  user                   User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  service                Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  barberPaymentOption    BarberPaymentOption? @relation(fields: [barberPaymentOptionId], references: [id], onDelete: SetNull)
 
   @@unique([barberId, date, time]) // Prevenir doble reserva del mismo slot
   @@index([userId])
@@ -507,4 +519,78 @@ model FavoriteBarber {
 
   @@id([userId, barberId])
   @@map("favorite_barbers")
+}
+
+model CountryConfig {
+  id             String   @id @default(cuid())
+  code           String   @unique  // "VE", "CO", "MX"
+  name           String            // "Venezuela", "Colombia"
+  timezone       String            // "America/Caracas", "America/Bogota"
+  phonePrefix    String            // "+58", "+57"
+  currency       String            // "USD", "COP"
+  currencySymbol String            // "$", "COP$"
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([code])
+  @@index([isActive])
+  @@map("country_configs")
+}
+
+/// Catálogo curado de monedas (precios de servicios del barbero en una sola moneda).
+model SupportedCurrency {
+  code     String  @id // ISO 4217
+  symbol   String
+  name     String
+  decimals Int     @default(2)
+  isActive Boolean @default(true)
+  barbers  Barber[]
+
+  @@map("supported_currencies")
+}
+
+/// Plantillas de métodos de pago sugeridas por país (se copian a BarberPaymentOption).
+model PaymentMethodTemplate {
+  id            String                         @id @default(cuid())
+  key           String                         @unique
+  defaultLabel  String
+  defaultIcon   String?
+  category      String?
+  sortOrder     Int                            @default(0)
+  countries     PaymentMethodTemplateCountry[]
+  barberOptions BarberPaymentOption[]
+
+  @@map("payment_method_templates")
+}
+
+model PaymentMethodTemplateCountry {
+  templateId  String
+  countryCode String // ISO 3166-1 alpha-2
+  template    PaymentMethodTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@id([templateId, countryCode])
+  @@index([countryCode])
+  @@map("payment_method_template_countries")
+}
+
+/// Método de pago aceptado por un barbero (desde plantilla o totalmente custom).
+model BarberPaymentOption {
+  id            String                  @id @default(cuid())
+  barberId      String
+  kind          BarberPaymentOptionKind
+  templateId    String?
+  label         String
+  icon          String?
+  instructions  Json?
+  sortOrder     Int                     @default(0)
+  isEnabled     Boolean                 @default(true)
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+  barber        Barber                  @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  template      PaymentMethodTemplate?  @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  appointments  Appointment[]
+
+  @@index([barberId])
+  @@map("barber_payment_options")
 }

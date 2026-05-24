@@ -11,6 +11,7 @@ import {
   changePasswordValidator,
 } from '../validators/auth.validator';
 import { authenticate } from '../middleware/auth.middleware';
+import { detectCountryMiddleware } from '../middleware/detect-country.middleware';
 
 const router = Router();
 
@@ -45,7 +46,7 @@ router.post(
 
 // Protected routes
 router.post('/logout', authenticate, authController.logout.bind(authController));
-router.get('/me', authenticate, authController.getCurrentUser.bind(authController));
+router.get('/me', authenticate, detectCountryMiddleware, authController.getCurrentUser.bind(authController));
 router.get('/stats', authenticate, authController.getUserStats.bind(authController));
 router.put('/profile', authenticate, authController.updateProfile.bind(authController));
 router.post('/send-phone-code', authenticate, validate(sendPhoneCodeValidator), authController.sendPhoneCode.bind(authController));

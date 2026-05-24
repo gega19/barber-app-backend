@@ -1,7 +1,29 @@
 import prisma from '../config/prisma';
+import { BarberPaymentOptionKind } from '@prisma/client';
 
 export class PaymentMethodService {
-  async getActivePaymentMethods() {
+  /**
+   * Lista métodos para reservar. Con barberId: opciones del barbero (plantilla/custom);
+   * si el barbero no tiene ninguna, mismo comportamiento que sin barbero (catálogo global).
+   */
+  async getActivePaymentMethods(barberId?: string) {
+    if (barberId) {
+      const custom = await prisma.barberPaymentOption.findMany({
+        where: { barberId, isEnabled: true },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      });
+      if (custom.length > 0) {
+        return custom.map((o) => ({
+          id: o.id,
+          name: o.label,
+          icon: o.icon,
+          isActive: true,
+          type: o.kind === BarberPaymentOptionKind.TEMPLATE ? 'BARBER_TEMPLATE' : 'CUSTOM',
+          config: (o.instructions as Record<string, unknown> | null) ?? {},
+        }));
+      }
+    }
+
     const paymentMethods = await prisma.paymentMethod.findMany({
       where: { isActive: true },
       orderBy: { name: 'asc' },

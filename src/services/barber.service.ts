@@ -108,8 +108,9 @@ export class BarberService {
     }
   }
 
-  async getBarbers() {
+  async getBarbers(country?: string) {
     const barbers = await prisma.barber.findMany({
+      where: country ? { country: country.toUpperCase() } : undefined,
       orderBy: {
         rating: 'desc',
       },
@@ -129,8 +130,7 @@ export class BarberService {
     const barberIds = barbers.map(b => b.id);
     const topPositionsMap = await this._getTopPositionsForBarbers(barberIds);
 
-    // Enrich barbers with user data and top positions
-    return barbers.map((barber: any) => {
+    const mapped = barbers.map((barber: any) => {
       const user = userMap.get(barber.email);
       const topPositions = topPositionsMap.get(barber.id) ?? { top1: 0, top2: 0, top3: 0, isLastWinner: false };
       return {
@@ -145,6 +145,7 @@ export class BarberService {
         top3Count: topPositions.top3,
       };
     });
+    return await this._enrichPriceCurrencyMany(mapped);
   }
 
   /**
@@ -153,19 +154,24 @@ export class BarberService {
    * @param offset - Starting position
    * @returns Object with barbers array and total count
    */
-  async getBestBarbers(limit: number = 10, offset: number = 0) {
-    // Use cached total if available and not expired
+  async getBestBarbers(limit: number = 10, offset: number = 0, country?: string) {
+    // Use cached total if available and not expired (only if no country filter)
     const now = Date.now();
     let totalCount: number;
 
-    if (this.cachedTotal && now - this.cachedTotal.timestamp < this.CACHE_TTL) {
+    const whereClause = country ? { country: country.toUpperCase() } : undefined;
+
+    if (!country && this.cachedTotal && now - this.cachedTotal.timestamp < this.CACHE_TTL) {
       totalCount = this.cachedTotal.count;
     } else {
-      totalCount = await prisma.barber.count();
-      this.cachedTotal = { count: totalCount, timestamp: now };
+      totalCount = await prisma.barber.count({ where: whereClause });
+      if (!country) {
+        this.cachedTotal = { count: totalCount, timestamp: now };
+      }
     }
 
     const barbers = await prisma.barber.findMany({
+      where: whereClause,
       orderBy: [
         { wallScore: 'desc' },
         { rating: 'desc' },
@@ -208,7 +214,11 @@ export class BarberService {
     const lastWinner = await competitionService.getLastWinner();
     const lastWinnerBarberId = lastWinner?.barberId ?? null;
 
-    return { barbers: enrichedBarbers, total: totalCount, lastWinnerBarberId };
+    return {
+      barbers: await this._enrichPriceCurrencyMany(enrichedBarbers),
+      total: totalCount,
+      lastWinnerBarberId,
+    };
   }
 
   async getBarberById(id: string) {
@@ -243,7 +253,7 @@ export class BarberService {
     const topPositionsMap = await this._getTopPositionsForBarbers([id]);
     const topPositions = topPositionsMap.get(id) ?? { top1: 0, top2: 0, top3: 0, isLastWinner: false };
 
-    return {
+    const merged = {
       ...barber,
       avatar: user?.avatar || barber.image,
       image: user?.avatar || barber.image,
@@ -254,6 +264,8 @@ export class BarberService {
       top2Count: topPositions.top2,
       top3Count: topPositions.top3,
     };
+    const [out] = await this._enrichPriceCurrencyMany([merged]);
+    return out;
   }
 
   async getBarberByEmail(email: string) {
@@ -324,8 +336,9 @@ export class BarberService {
     return barber;
   }
 
-  async searchBarbers(query: string) {
+  async searchBarbers(query: string, country?: string) {
     const allBarbers = await prisma.barber.findMany({
+      where: country ? { country: country.toUpperCase() } : undefined,
       orderBy: {
         rating: 'desc',
       },
@@ -398,7 +411,7 @@ export class BarberService {
       })
     );
 
-    return enrichedBarbers;
+    return await this._enrichPriceCurrencyMany(enrichedBarbers);
   }
 
   async toggleFavorite(userId: string, barberId: string) {
@@ -466,7 +479,7 @@ export class BarberService {
       })
     );
 
-    return enrichedFavorites;
+    return await this._enrichPriceCurrencyMany(enrichedFavorites);
   }
 
   async getBarberBySlug(slug: string) {
@@ -496,12 +509,46 @@ export class BarberService {
       select: { avatar: true, avatarSeed: true, phone: true },
     });
 
-    return {
+    const merged = {
       ...barber,
       avatar: user?.avatar || barber.image,
       image: user?.avatar || barber.image,
       avatarSeed: user?.avatarSeed ?? `${barber.email}-${barber.id}`,
     };
+    const [out] = await this._enrichPriceCurrencyMany([merged]);
+    return out;
+  }
+
+  /**
+   * Añade priceCurrencySymbol y normaliza priceCurrencyCode para la API (catálogo o fallback país).
+   */
+  private async _enrichPriceCurrencyMany(barbers: any[]): Promise<any[]> {
+    if (!barbers.length) return barbers;
+    const codes = [...new Set(barbers.map((b) => b.priceCurrencyCode).filter(Boolean))] as string[];
+    const countries = [...new Set(barbers.map((b) => (b.country ?? 'VE').toUpperCase()))];
+    const [currRows, ccRows] = await Promise.all([
+      codes.length
+        ? prisma.supportedCurrency.findMany({ where: { code: { in: codes } } })
+        : Promise.resolve([]),
+      prisma.countryConfig.findMany({ where: { code: { in: countries } } }),
+    ]);
+    const symByCode = new Map(currRows.map((c) => [c.code, c.symbol]));
+    const ccBy = new Map(ccRows.map((c) => [c.code, c]));
+    return barbers.map((b) => {
+      const cc = ccBy.get((b.country ?? 'VE').toUpperCase());
+      const persisted = b.priceCurrencyCode as string | null | undefined;
+      if (persisted && symByCode.has(persisted)) {
+        return { ...b, priceCurrencyCode: persisted, priceCurrencySymbol: symByCode.get(persisted) };
+      }
+      if (persisted) {
+        return { ...b, priceCurrencyCode: persisted, priceCurrencySymbol: persisted };
+      }
+      return {
+        ...b,
+        priceCurrencyCode: cc?.currency ?? 'USD',
+        priceCurrencySymbol: cc?.currencySymbol ?? '$',
+      };
+    });
   }
 
   /**

@@ -31,6 +31,8 @@ import myWorkplaceRoutes from './routes/my-workplace.routes';
 import competitionRoutes from './routes/competition.routes';
 import reminderRoutes from './routes/reminder.routes';
 import barberDashboardRoutes from './routes/barber-dashboard.routes';
+import countryRoutes from './routes/country.routes';
+import barberPaymentOptionRoutes from './routes/barber-payment-option.routes';
 import reminderScheduler from './services/reminder.scheduler';
 import path from 'path';
 import express from 'express';
@@ -78,6 +80,8 @@ app.use('/api/my-workplace', myWorkplaceRoutes);
 app.use('/api/competition', competitionRoutes);
 app.use('/api', reminderRoutes);
 app.use('/api/barber-dashboard', barberDashboardRoutes);
+app.use('/api/countries', countryRoutes);
+app.use('/api/barber-payment-options', barberPaymentOptionRoutes);
 
 // Rutas de app version (públicas y admin)
 app.use('/api/app', appVersionRoutes);

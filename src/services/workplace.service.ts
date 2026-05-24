@@ -28,18 +28,20 @@ export interface UpdateWorkplaceDto {
 }
 
 export class WorkplaceService {
-  async getAllWorkplaces(page: number = 1, limit: number = 10, search?: string) {
+  async getAllWorkplaces(page: number = 1, limit: number = 10, search?: string, country?: string) {
     const skip = (page - 1) * limit;
     
-    const where = search
-      ? {
-          OR: [
-            { name: { contains: search } },
-            { address: { contains: search } },
-            { city: { contains: search } },
-          ],
-        }
-      : {};
+    const where: any = {};
+    if (search) {
+      where.OR = [
+        { name: { contains: search } },
+        { address: { contains: search } },
+        { city: { contains: search } },
+      ];
+    }
+    if (country) {
+      where.country = country.toUpperCase();
+    }
 
     const [workplaces, total] = await Promise.all([
       prisma.workplace.findMany({
@@ -76,8 +78,9 @@ export class WorkplaceService {
     };
   }
 
-  async getWorkplaces() {
+  async getWorkplaces(country?: string) {
     const workplaces = await prisma.workplace.findMany({
+      where: country ? { country: country.toUpperCase() } : undefined,
       orderBy: {
         name: 'asc',
       },
@@ -85,8 +88,9 @@ export class WorkplaceService {
     return workplaces;
   }
 
-  async getTrendingWorkplaces(limit: number = 3) {
+  async getTrendingWorkplaces(limit: number = 3, country?: string) {
     const workplaces = await prisma.workplace.findMany({
+      where: country ? { country: country.toUpperCase() } : undefined,
       take: limit,
       orderBy: {
         createdAt: 'desc',
@@ -95,8 +99,9 @@ export class WorkplaceService {
     return workplaces;
   }
 
-  async getBestWorkplaces(limit: number = 5) {
+  async getBestWorkplaces(limit: number = 5, country?: string) {
     const workplaces = await prisma.workplace.findMany({
+      where: country ? { country: country.toUpperCase() } : undefined,
       take: limit,
       orderBy: {
         rating: 'desc',
@@ -121,9 +126,11 @@ export class WorkplaceService {
   /**
    * Gets best workplaces with pagination and total count (for muro/home).
    */
-  async getBestWorkplacesWithTotal(limit: number = 10, offset: number = 0) {
+  async getBestWorkplacesWithTotal(limit: number = 10, offset: number = 0, country?: string) {
+    const whereClause = country ? { country: country.toUpperCase() } : undefined;
     const [workplaces, total] = await Promise.all([
       prisma.workplace.findMany({
+        where: whereClause,
         orderBy: { rating: 'desc' },
         take: limit,
         skip: offset,
@@ -136,7 +143,7 @@ export class WorkplaceService {
           },
         },
       }),
-      prisma.workplace.count(),
+      prisma.workplace.count({ where: whereClause }),
     ]);
 
     return {
@@ -152,17 +159,22 @@ export class WorkplaceService {
   /**
    * Search workplaces by name, address, or city (public, for muro search).
    */
-  async searchWorkplaces(query: string) {
+  async searchWorkplaces(query: string, country?: string) {
     const trimmed = query.trim();
     if (!trimmed) return [];
 
     const workplaces = await prisma.workplace.findMany({
       where: {
-        OR: [
-          { name: { contains: trimmed, mode: 'insensitive' } },
-          { address: { contains: trimmed, mode: 'insensitive' } },
-          { city: { contains: trimmed, mode: 'insensitive' } },
-        ],
+        AND: [
+          country ? { country: country.toUpperCase() } : {},
+          {
+            OR: [
+              { name: { contains: trimmed, mode: 'insensitive' } },
+              { address: { contains: trimmed, mode: 'insensitive' } },
+              { city: { contains: trimmed, mode: 'insensitive' } },
+            ],
+          }
+        ]
       },
       orderBy: { rating: 'desc' },
       include: {
@@ -189,7 +201,7 @@ export class WorkplaceService {
    * @param radiusKm - Radius in kilometers (default: 5)
    * @returns Array of workplaces with distance calculated
    */
-  async getNearbyWorkplaces(latitude: number, longitude: number, radiusKm: number = 5) {
+  async getNearbyWorkplaces(latitude: number, longitude: number, radiusKm: number = 5, country?: string) {
     // Earth's radius in kilometers
     const earthRadiusKm = 6371;
 
@@ -198,6 +210,7 @@ export class WorkplaceService {
       where: {
         latitude: { not: null },
         longitude: { not: null },
+        ...(country ? { country: country.toUpperCase() } : {}),
       },
       include: {
         _count: {

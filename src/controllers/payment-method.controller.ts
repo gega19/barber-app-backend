@@ -4,7 +4,11 @@ import paymentMethodService from '../services/payment-method.service';
 class PaymentMethodController {
   async getActivePaymentMethods(req: Request, res: Response): Promise<void> {
     try {
-      const paymentMethods = await paymentMethodService.getActivePaymentMethods();
+      const barberId =
+        typeof req.query.barberId === 'string' && req.query.barberId.length > 0
+          ? req.query.barberId
+          : undefined;
+      const paymentMethods = await paymentMethodService.getActivePaymentMethods(barberId);
 
       res.status(200).json({
         success: true,

@@ -1,4 +1,7 @@
 import prisma from '../config/prisma';
+import countryConfigService from './country-config.service';
+import { appointmentStorageYmd, endOfUtcDay, getNowInTimezone, getTodayYmdInTimezone, getUtcDayOfWeek, startOfUtcDay } from '../utils/timezone';
+
 
 export class BarberAvailabilityService {
   /**
@@ -80,19 +83,16 @@ export class BarberAvailabilityService {
    * @param clientCurrentTime - Hora actual del cliente en formato "HH:MM" (opcional)
    */
   async getAvailableSlots(barberId: string, date: Date, clientCurrentTime?: string | null) {
-    // Asegurar que usamos la fecha local sin problemas de timezone
-    // Crear una nueva fecha con año, mes y día para evitar problemas de timezone
-    const localDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-    const dayOfWeek = localDate.getDay(); // 0 = Domingo, 1 = Lunes, etc.
+    const normalizedDate = startOfUtcDay(date);
+    const dayOfWeek = getUtcDayOfWeek(normalizedDate);
 
     // Verificar si hay excepción para esta fecha
     // Usar la fecha local para evitar problemas de timezone
-    const exceptionDate = new Date(localDate.getFullYear(), localDate.getMonth(), localDate.getDate());
     const exception = await prisma.barberAvailabilityException.findUnique({
       where: {
         barberId_date: {
           barberId,
-          date: exceptionDate,
+          date: normalizedDate,
         },
       },
     });
@@ -166,8 +166,8 @@ export class BarberAvailabilityService {
 
     // Obtener citas ya reservadas para esta fecha
     // Usar la fecha local para evitar problemas de timezone
-    const startOfDay = new Date(localDate.getFullYear(), localDate.getMonth(), localDate.getDate(), 0, 0, 0, 0);
-    const endOfDay = new Date(localDate.getFullYear(), localDate.getMonth(), localDate.getDate(), 23, 59, 59, 999);
+    const startOfDay = normalizedDate;
+    const endOfDay = endOfUtcDay(normalizedDate);
 
     const existingAppointments = await prisma.appointment.findMany({
       where: {
@@ -191,26 +191,27 @@ export class BarberAvailabilityService {
     const availableSlots = slots.filter((slot) => !bookedTimes.has(slot));
 
     // Filtrar slots en el pasado si es hoy
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    if (
-      localDate.getFullYear() === today.getFullYear() &&
-      localDate.getMonth() === today.getMonth() &&
-      localDate.getDate() === today.getDate()
-    ) {
+    // Usamos la timezone del BARBERO para saber qué hora es "ahora" para él
+    const barberRecord = await prisma.barber.findUnique({
+      where: { id: barberId },
+      select: { country: true },
+    });
+    const timezone = await countryConfigService.getTimezone(barberRecord?.country);
+    const now = getNowInTimezone(timezone); // hora actual en la TZ del barbero
+    if (appointmentStorageYmd(normalizedDate) === getTodayYmdInTimezone(timezone)) {
       let currentMinutes: number;
-      
+
       if (clientCurrentTime) {
         // Usar la hora del cliente si se proporciona (más preciso para zonas horarias)
         const [clientHour, clientMin] = clientCurrentTime.split(':').map(Number);
         currentMinutes = clientHour * 60 + clientMin;
       } else {
-        // Fallback: usar hora local del servidor (puede tener problemas de zona horaria)
+        // Usar hora actual en la timezone del barbero
         const currentHour = now.getHours();
         const currentMin = now.getMinutes();
         currentMinutes = currentHour * 60 + currentMin;
       }
-      
+
       // Margen de 30 minutos para dar tiempo suficiente para reservar
       const marginMinutes = 30;
       const cutoffMinutes = currentMinutes + marginMinutes;
@@ -227,4 +228,5 @@ export class BarberAvailabilityService {
 }
 
 export default new BarberAvailabilityService();
+
 

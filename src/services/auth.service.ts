@@ -1,9 +1,12 @@
+import countryConfigService from './country-config.service';
+// ...existing code...
 import prisma from '../config/prisma';
 import { config } from '../config/env';
 import { hashPassword, comparePassword } from '../utils/hash';
 import { normalizePhoneToE164 } from '../utils/phone';
 import { generateAccessToken, generateRefreshToken } from '../utils/jwt';
 import barberService from './barber.service';
+import barberPaymentSetup from './barber-payment-setup.service';
 import {
   isTwilioConfigured,
   sendVerificationCode,
@@ -65,6 +68,23 @@ export interface AuthResponse {
 }
 
 export class AuthService {
+    /**
+     * Guarda el país preferido del usuario si es válido. Si no es válido, guarda VE.
+     * Devuelve el país guardado o null si ya tenía uno.
+     */
+    public async savePreferredCountryIfValid(userId: string, suggested?: string): Promise<string | null> {
+      const activeCountries = await countryConfigService.getActiveCountries();
+      const codes = activeCountries.map((c) => c.code.toUpperCase());
+      let toSave = (suggested || '').toUpperCase();
+      if (!codes.includes(toSave)) {
+        toSave = 'VE';
+      }
+      // Actualizar solo si el usuario no tiene país
+      const user = await prisma.user.findUnique({ where: { id: userId }, select: { country: true } });
+      if (!user || user.country) return null;
+      await prisma.user.update({ where: { id: userId }, data: { country: toSave } });
+      return toSave;
+    }
   async register(data: RegisterDto): Promise<AuthResponse> {
     // Check if user already exists
     const existingUser = await prisma.user.findUnique({
@@ -706,6 +726,7 @@ export class AuthService {
         data: { role: 'BARBER' },
       });
 
+      const country = (user.country ?? 'VE').toUpperCase();
       const barber = await tx.barber.create({
         data: {
           name: user.name,
@@ -719,11 +740,16 @@ export class AuthService {
           image: data.image || user.avatar || '',
           workplaceId: data.workplaceId,
           serviceType: data.serviceType,
+          country,
         },
       });
 
       barberId = barber.id;
     });
+
+    const countryForPayments = (user.country ?? 'VE').toUpperCase();
+    await barberPaymentSetup.assignDefaultPriceCurrencyIfMissing(barberId, countryForPayments);
+    await barberPaymentSetup.assignDefaultPaymentOptionsToBarber(barberId, countryForPayments);
 
     // Crear disponibilidad por defecto
     const barberAvailabilityService = (await import('./barber-availability.service')).default;

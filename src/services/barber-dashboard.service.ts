@@ -1,4 +1,5 @@
 import prisma from '../config/prisma';
+import { appointmentStorageYmd, endOfUtcDay, getUtcDayOfWeek, startOfUtcDay } from '../utils/timezone';
 
 // ─────────────────────────────────────────────
 // Return types
@@ -122,8 +123,8 @@ export interface ReviewDistribution {
 // ─────────────────────────────────────────────
 
 function getMonthRange(month: number, year: number): { start: Date; end: Date } {
-  const start = new Date(year, month - 1, 1, 0, 0, 0, 0);
-  const end   = new Date(year, month, 0, 23, 59, 59, 999);
+  const start = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0));
+  const end   = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
   return { start, end };
 }
 
@@ -139,6 +140,14 @@ function getDayRange(dateStr: string): { start: Date; end: Date } {
   return { start, end };
 }
 
+function getUtcMonthKey(date: Date): string {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function getCurrentUtcMonth(monthOffset = 0): Date {
+  return new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + monthOffset, 1, 0, 0, 0, 0));
+}
+
 const MONTH_NAMES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 
 // ─────────────────────────────────────────────
@@ -149,9 +158,7 @@ export class BarberDashboardService {
 
   // ── 1. DAILY SUMMARY ──────────────────────────────────────────────────────
   async getDailySummary(barberId: string, dateStr: string | null): Promise<DailySummary> {
-    // If no date provided, use today in UTC
-    const today = new Date();
-    const todayStr = `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, '0')}-${String(today.getUTCDate()).padStart(2, '0')}`;
+    const todayStr = appointmentStorageYmd(new Date());
     const { start, end } = getDayRange(dateStr ?? todayStr);
     const usedDateStr = dateStr ?? todayStr;
 
@@ -229,9 +236,9 @@ export class BarberDashboardService {
     // Proyección (solo si es el mes actual)
     let projectedRevenue: number | null = null;
     const now = new Date();
-    if (year === now.getFullYear() && month === now.getMonth() + 1) {
-      const dayOfMonth   = now.getDate();
-      const daysInMonth  = new Date(year, month, 0).getDate();
+    if (year === now.getUTCFullYear() && month === now.getUTCMonth() + 1) {
+      const dayOfMonth   = now.getUTCDate();
+      const daysInMonth  = new Date(Date.UTC(year, month, 0)).getUTCDate();
       if (dayOfMonth > 0 && revenue > 0) {
         projectedRevenue = Math.round((revenue / dayOfMonth) * daysInMonth * 100) / 100;
       }
@@ -246,7 +253,7 @@ export class BarberDashboardService {
     const byDate = new Map<string, number>();
     appointments.forEach(a => {
       if (a.status !== 'CANCELLED') {
-        const key = a.date.toISOString().split('T')[0];
+        const key = appointmentStorageYmd(a.date);
         byDate.set(key, (byDate.get(key) ?? 0) + 1);
       }
     });
@@ -282,9 +289,8 @@ export class BarberDashboardService {
   async getRevenueChart(barberId: string, period: 'weekly' | 'monthly'): Promise<RevenueChartPoint[]> {
     if (period === 'weekly') {
       // Últimas 4 semanas, agrupado por día
-      const since = new Date();
-      since.setDate(since.getDate() - 27);
-      since.setHours(0, 0, 0, 0);
+      const since = startOfUtcDay(new Date());
+      since.setUTCDate(since.getUTCDate() - 27);
 
       const appointments = await prisma.appointment.findMany({
         where: {
@@ -297,19 +303,19 @@ export class BarberDashboardService {
 
       const map = new Map<string, { revenue: number; count: number }>();
       appointments.forEach(a => {
-        const key = a.date.toISOString().split('T')[0];
+        const key = appointmentStorageYmd(a.date);
         const val = map.get(key) ?? { revenue: 0, count: 0 };
         map.set(key, { revenue: val.revenue + (a.service?.price ?? 0), count: val.count + 1 });
       });
 
       const result: RevenueChartPoint[] = [];
       for (let i = 27; i >= 0; i--) {
-        const d = new Date();
-        d.setDate(d.getDate() - i);
-        const key = d.toISOString().split('T')[0];
+        const d = startOfUtcDay(new Date());
+        d.setUTCDate(d.getUTCDate() - i);
+        const key = appointmentStorageYmd(d);
         const val = map.get(key) ?? { revenue: 0, count: 0 };
         result.push({
-          label: `${d.getDate()} ${MONTH_NAMES[d.getMonth()]}`,
+          label: `${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()]}`,
           revenue: Math.round(val.revenue * 100) / 100,
           appointments: val.count,
         });
@@ -318,10 +324,7 @@ export class BarberDashboardService {
     }
 
     // monthly: últimos 6 meses
-    const sixMonthsAgo = new Date();
-    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 5);
-    sixMonthsAgo.setDate(1);
-    sixMonthsAgo.setHours(0, 0, 0, 0);
+    const sixMonthsAgo = getCurrentUtcMonth(-5);
 
     const appointments = await prisma.appointment.findMany({
       where: {
@@ -334,19 +337,18 @@ export class BarberDashboardService {
 
     const map = new Map<string, { revenue: number; count: number }>();
     appointments.forEach(a => {
-      const key = `${a.date.getFullYear()}-${String(a.date.getMonth() + 1).padStart(2, '0')}`;
+      const key = getUtcMonthKey(a.date);
       const val = map.get(key) ?? { revenue: 0, count: 0 };
       map.set(key, { revenue: val.revenue + (a.service?.price ?? 0), count: val.count + 1 });
     });
 
     const result: RevenueChartPoint[] = [];
     for (let i = 5; i >= 0; i--) {
-      const d = new Date();
-      d.setMonth(d.getMonth() - i);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const d = getCurrentUtcMonth(-i);
+      const key = getUtcMonthKey(d);
       const val = map.get(key) ?? { revenue: 0, count: 0 };
       result.push({
-        label: `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`,
+        label: `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCFullYear()}`,
         revenue: Math.round(val.revenue * 100) / 100,
         appointments: val.count,
       });
@@ -474,8 +476,8 @@ export class BarberDashboardService {
     }
 
     // Clientes en riesgo: fieles con +45 días sin visitar
-    const riskThresholdDate = new Date();
-    riskThresholdDate.setDate(riskThresholdDate.getDate() - 45);
+    const riskThresholdDate = startOfUtcDay(new Date());
+    riskThresholdDate.setUTCDate(riskThresholdDate.getUTCDate() - 45);
 
     const loyalUserIds = allNewClientsEver
       .filter(r => r.userId !== null)
@@ -502,7 +504,7 @@ export class BarberDashboardService {
       atRiskClients.push({
         userId,
         clientName: lastVisitRecord.user?.name ?? 'Cliente',
-        lastVisit: lastVisitRecord.date.toISOString().split('T')[0],
+        lastVisit: appointmentStorageYmd(lastVisitRecord.date),
         daysSinceLastVisit: daysSince,
         totalVisits,
       });
@@ -539,7 +541,7 @@ export class BarberDashboardService {
         clientName: val.name,
         totalVisits: val.visits,
         totalSpent: Math.round(val.spent * 100) / 100,
-        lastVisit: val.lastVisit.toISOString().split('T')[0],
+        lastVisit: appointmentStorageYmd(val.lastVisit),
       }));
 
     return {
@@ -600,8 +602,8 @@ export class BarberDashboardService {
           discountAmount: promo.discountAmount,
           usageCount,
           isActive: promo.isActive,
-          validFrom: promo.validFrom.toISOString().split('T')[0],
-          validUntil: promo.validUntil.toISOString().split('T')[0],
+          validFrom: appointmentStorageYmd(promo.validFrom),
+          validUntil: appointmentStorageYmd(promo.validUntil),
         };
       })
     );
@@ -609,9 +611,8 @@ export class BarberDashboardService {
 
   // ── 7. PROFILE VIEWS ──────────────────────────────────────────────────────
   async getProfileViews(barberId: string, days = 30): Promise<ProfileViewsStat> {
-    const since = new Date();
-    since.setDate(since.getDate() - (days - 1));
-    since.setHours(0, 0, 0, 0);
+    const since = startOfUtcDay(new Date());
+    since.setUTCDate(since.getUTCDate() - (days - 1));
 
     const events = await prisma.analyticsEvent.findMany({
       where: {
@@ -624,15 +625,15 @@ export class BarberDashboardService {
 
     const map = new Map<string, number>();
     events.forEach(e => {
-      const key = e.createdAt.toISOString().split('T')[0];
+      const key = appointmentStorageYmd(e.createdAt);
       map.set(key, (map.get(key) ?? 0) + 1);
     });
 
     const dailyViews: ProfileViewsStat['dailyViews'] = [];
     for (let i = days - 1; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const key = d.toISOString().split('T')[0];
+      const d = startOfUtcDay(new Date());
+      d.setUTCDate(d.getUTCDate() - i);
+      const key = appointmentStorageYmd(d);
       dailyViews.push({ date: key, count: map.get(key) ?? 0 });
     }
 
@@ -674,10 +675,7 @@ export class BarberDashboardService {
 
   // ── 9. RATING TREND ───────────────────────────────────────────────────────
   async getRatingTrend(barberId: string): Promise<RatingTrendPoint[]> {
-    const sixMonthsAgo = new Date();
-    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 5);
-    sixMonthsAgo.setDate(1);
-    sixMonthsAgo.setHours(0, 0, 0, 0);
+    const sixMonthsAgo = getCurrentUtcMonth(-5);
 
     const reviews = await prisma.review.findMany({
       where: { barberId, createdAt: { gte: sixMonthsAgo } },
@@ -686,19 +684,18 @@ export class BarberDashboardService {
 
     const map = new Map<string, { sum: number; count: number }>();
     reviews.forEach(r => {
-      const key = `${r.createdAt.getFullYear()}-${String(r.createdAt.getMonth() + 1).padStart(2, '0')}`;
+      const key = getUtcMonthKey(r.createdAt);
       const val = map.get(key) ?? { sum: 0, count: 0 };
       map.set(key, { sum: val.sum + r.rating, count: val.count + 1 });
     });
 
     const result: RatingTrendPoint[] = [];
     for (let i = 5; i >= 0; i--) {
-      const d = new Date();
-      d.setMonth(d.getMonth() - i);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const d = getCurrentUtcMonth(-i);
+      const key = getUtcMonthKey(d);
       const val = map.get(key);
       result.push({
-        month: `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`,
+        month: `${MONTH_NAMES[d.getUTCMonth()]} ${d.getUTCFullYear()}`,
         avgRating: val ? Math.round((val.sum / val.count) * 10) / 10 : 0,
         reviewCount: val?.count ?? 0,
       });
@@ -719,7 +716,10 @@ export class BarberDashboardService {
         barberId,
         status: 'COMPLETED',
         date: { gte: start, lte: end },
-        paymentMethod: { not: null },
+        OR: [
+          { paymentMethod: { not: null } },
+          { barberPaymentOptionId: { not: null } },
+        ],
       },
       include: { service: { select: { price: true } } },
     });
@@ -727,14 +727,32 @@ export class BarberDashboardService {
     const methodMap = new Map<string, { count: number; revenue: number }>();
     const paymentMethodIds = [...new Set(appointments.map(a => a.paymentMethod).filter(Boolean))] as string[];
 
-    // Resolve payment method names
-    const paymentMethods = await prisma.paymentMethod.findMany({
-      where: { id: { in: paymentMethodIds } },
-      select: { id: true, name: true },
-    });
+    const optionIds = [...new Set(appointments.map(a => a.barberPaymentOptionId).filter(Boolean))] as string[];
+    const [paymentMethods, barberOptions] = await Promise.all([
+      prisma.paymentMethod.findMany({
+        where: { id: { in: paymentMethodIds } },
+        select: { id: true, name: true },
+      }),
+      optionIds.length
+        ? prisma.barberPaymentOption.findMany({
+            where: { id: { in: optionIds } },
+            select: { id: true, label: true },
+          })
+        : Promise.resolve([]),
+    ]);
     const nameById = new Map(paymentMethods.map(pm => [pm.id, pm.name]));
+    const nameByOptionId = new Map(barberOptions.map(o => [o.id, o.label]));
 
     appointments.forEach(a => {
+      if (a.barberPaymentOptionId) {
+        const name = nameByOptionId.get(a.barberPaymentOptionId) ?? a.barberPaymentOptionId;
+        const val = methodMap.get(name) ?? { count: 0, revenue: 0 };
+        methodMap.set(name, {
+          count: val.count + 1,
+          revenue: val.revenue + (a.service?.price ?? 0),
+        });
+        return;
+      }
       if (!a.paymentMethod) return;
       const name = nameById.get(a.paymentMethod) ?? a.paymentMethod;
       const val = methodMap.get(name) ?? { count: 0, revenue: 0 };
@@ -792,7 +810,7 @@ export class BarberDashboardService {
 
     const map = new Map<number, { count: number; revenue: number }>();
     appointments.forEach(a => {
-      const dow = a.date.getDay();
+      const dow = getUtcDayOfWeek(a.date);
       const val = map.get(dow) ?? { count: 0, revenue: 0 };
       map.set(dow, { count: val.count + 1, revenue: val.revenue + (a.service?.price ?? 0) });
     });

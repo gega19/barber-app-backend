@@ -1,7 +1,8 @@
 import cron from 'node-cron';
 import prisma from '../config/prisma';
 import notificationService from './notification.service';
-import { getNowInAppTimezone, getAppointmentDateTime } from '../utils/timezone';
+import countryConfigService from './country-config.service';
+import { getAppointmentDateTimeInTz } from '../utils/timezone';
 
 export class ReminderScheduler {
   public start() {
@@ -14,63 +15,59 @@ export class ReminderScheduler {
 
   public async checkAndSendReminders() {
     try {
-      // Obtenemos hora actual en la timezone de la app
-      const now = getNowInAppTimezone();
+      const now = new Date(); // Momento absoluto UTC
       const nowMs = now.getTime();
-      
-      // Configurar rangos de fechas (desde hoy hasta 2 días adelante) para no cargar toda la base de datos
-      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const twoDaysFromNow = new Date(today);
-      twoDaysFromNow.setDate(today.getDate() + 2);
 
-      // Buscamos citas pendientes usando índices de fecha para mejor rendimiento
-      // Solo traemos citas de entre hoy y mañana con userId (para Push)
+      // Ventana amplia UTC (margen TZ / límites de día) para no perder citas al filtrar por date almacenada
+      const rangeStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      rangeStart.setUTCDate(rangeStart.getUTCDate() - 1);
+      const rangeEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      rangeEnd.setUTCDate(rangeEnd.getUTCDate() + 4);
+
       const appointments = await prisma.appointment.findMany({
         where: {
           status: { not: 'CANCELLED' },
           userId: { not: null },
-          // Filtrar a nivel base de datos para no afectar rendimiento con miles de citas
-          date: {
-            gte: today,
-            lte: twoDaysFromNow
-          },
+          date: { gte: rangeStart, lte: rangeEnd },
           OR: [
             { reminder24hSentAt: null },
-            { reminder1hSentAt: null }
-          ]
+            { reminder1hSentAt: null },
+          ],
         },
         include: {
-          barber: { select: { id: true, name: true } }
-        }
+          barber: { select: { id: true, name: true, country: true } },
+        },
       });
 
       for (const apt of appointments) {
-        const aptDate = getAppointmentDateTime(apt.date, apt.time);
-        const diffMs = aptDate.getTime() - nowMs;
+        // Resolver la timezone según el país del barbero
+        const timezone = await countryConfigService.getTimezone(apt.barber.country);
+
+        // Hora absoluta (UTC) de la cita en la timezone del barbero
+        const aptDateUTC = getAppointmentDateTimeInTz(apt.date, apt.time, timezone);
+        const diffMs = aptDateUTC.getTime() - nowMs;
         const diffHours = diffMs / (1000 * 60 * 60);
 
         // Ya pasó la hora de la cita
         if (diffHours < 0) continue;
 
         // Ventana de 24 horas: si faltan entre 23 y 25 horas
-        // Ampliamos la ventana a 23-25 para asegurar que no se salte si el cron se retrasa
         if (diffHours > 23 && diffHours <= 25 && !apt.reminder24hSentAt) {
-          console.log(`[Reminder] Sending 24h reminder for ${apt.id}`);
+          console.log(`[Reminder] Sending 24h reminder for ${apt.id} (TZ: ${timezone})`);
           await this.sendReminder(apt.id, apt.userId!, apt.barber.name, apt.date, apt.time, 24);
           await prisma.appointment.update({
             where: { id: apt.id },
-            data: { reminder24hSentAt: new Date() }
+            data: { reminder24hSentAt: new Date() },
           });
         }
 
         // Ventana de 1 hora: si faltan entre 0 y 1.25 horas
-        // Ampliamos la ventana para enviar justo antes
         if (diffHours > 0 && diffHours <= 1.25 && !apt.reminder1hSentAt) {
-          console.log(`[Reminder] Sending 1h reminder for ${apt.id}`);
+          console.log(`[Reminder] Sending 1h reminder for ${apt.id} (TZ: ${timezone})`);
           await this.sendReminder(apt.id, apt.userId!, apt.barber.name, apt.date, apt.time, 1);
           await prisma.appointment.update({
             where: { id: apt.id },
-            data: { reminder1hSentAt: new Date() }
+            data: { reminder1hSentAt: new Date() },
           });
         }
       }
@@ -79,7 +76,14 @@ export class ReminderScheduler {
     }
   }
 
-  private async sendReminder(appointmentId: string, userId: string, barberName: string, date: Date, time: string, hoursRemaining: number) {
+  private async sendReminder(
+    appointmentId: string,
+    userId: string,
+    barberName: string,
+    date: Date,
+    time: string,
+    hoursRemaining: number,
+  ) {
     const timeText = hoursRemaining === 24 ? 'mañana' : 'en 1 hora';
     await notificationService.sendNotificationToUser(userId, {
       title: `Recordatorio de cita 🕒`,
@@ -87,7 +91,7 @@ export class ReminderScheduler {
       data: {
         type: 'appointment_reminder',
         appointmentId,
-      }
+      },
     });
   }
 
@@ -95,7 +99,7 @@ export class ReminderScheduler {
   public async sendTestReminder(appointmentId: string) {
     const apt = await prisma.appointment.findUnique({
       where: { id: appointmentId },
-      include: { barber: { select: { name: true } } }
+      include: { barber: { select: { name: true } } },
     });
 
     if (!apt || !apt.userId) throw new Error('Appointment not found or has no user');
@@ -106,7 +110,7 @@ export class ReminderScheduler {
       data: {
         type: 'appointment_reminder',
         appointmentId: apt.id,
-      }
+      },
     });
   }
 }

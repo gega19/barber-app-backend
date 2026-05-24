@@ -6,7 +6,8 @@ import prisma from '../config/prisma';
 class BarberController {
   async getBarbers(req: Request, res: Response): Promise<void> {
     try {
-      const result = await barberService.getBarbers();
+      const country = req.query.country as string | undefined;
+      const result = await barberService.getBarbers(country);
 
       res.status(200).json({
         success: true,
@@ -64,7 +65,9 @@ class BarberController {
     try {
       const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 10;
       const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : 0;
-      const result = await barberService.getBestBarbers(limit, offset);
+      const country = req.query.country as string | undefined;
+      
+      const result = await barberService.getBestBarbers(limit, offset, country);
       res.status(200).json({
         success: true,
         data: result.barbers,
@@ -205,7 +208,7 @@ class BarberController {
 
   async searchBarbers(req: Request, res: Response): Promise<void> {
     try {
-      const { q } = req.query;
+      const { q, country } = req.query;
 
       if (!q || typeof q !== 'string') {
         res.status(400).json({
@@ -215,7 +218,7 @@ class BarberController {
         return;
       }
 
-      const barbers = await barberService.searchBarbers(q);
+      const barbers = await barberService.searchBarbers(q, country as string | undefined);
       res.status(200).json({
         success: true,
         data: barbers,
