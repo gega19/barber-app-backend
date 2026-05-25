@@ -132,6 +132,9 @@ if echo "$MIGRATE_OUTPUT" | grep -q "P3018\|P3009\|failed to apply\|found failed
   echo "⚠️  A migration failed. Attempting to resolve..."
 
   FAILED_MIGRATION=$(echo "$MIGRATE_OUTPUT" | sed -n 's/.*The `\([^`]*\)`.*/\1/p' | head -1)
+  if [ -z "$FAILED_MIGRATION" ]; then
+    FAILED_MIGRATION=$(echo "$MIGRATE_OUTPUT" | sed -n 's/^Migration name: \(.*\)/\1/p' | head -1)
+  fi
 
   if [ -z "$FAILED_MIGRATION" ]; then
     MIGRATIONS_DIR="prisma/migrations"
@@ -143,7 +146,8 @@ if echo "$MIGRATE_OUTPUT" | grep -q "P3018\|P3009\|failed to apply\|found failed
   if [ -n "$FAILED_MIGRATION" ]; then
     echo "🔧 Resolving failed migration: $FAILED_MIGRATION"
 
-    if echo "$MIGRATE_OUTPUT" | grep -q "already exists\|relation.*already exists"; then
+    COMBINED_OUTPUT="$MIGRATE_OUTPUT"
+    if echo "$COMBINED_OUTPUT" | grep -qi "already exists\|relation.*already exists\|42P07"; then
       echo "   Objects already exist, marking as applied..."
       npx prisma migrate resolve --applied "$FAILED_MIGRATION" 2>/dev/null || true
     else
@@ -165,8 +169,14 @@ if echo "$MIGRATE_OUTPUT" | grep -q "P3018\|P3009\|failed to apply\|found failed
     exit 0
   fi
 
-  if echo "$RETRY_OUTPUT" | grep -q "already exists\|relation.*already exists"; then
+  if echo "$RETRY_OUTPUT" | grep -qi "already exists\|relation.*already exists\|42P07"; then
     FAILED_RETRY=$(echo "$RETRY_OUTPUT" | sed -n 's/.*The `\([^`]*\)`.*/\1/p' | head -1)
+    if [ -z "$FAILED_RETRY" ]; then
+      FAILED_RETRY=$(echo "$RETRY_OUTPUT" | sed -n 's/^Migration name: \(.*\)/\1/p' | head -1)
+    fi
+    if [ -z "$FAILED_RETRY" ] && [ -n "$FAILED_MIGRATION" ]; then
+      FAILED_RETRY="$FAILED_MIGRATION"
+    fi
     if [ -n "$FAILED_RETRY" ]; then
       npx prisma migrate resolve --applied "$FAILED_RETRY" 2>/dev/null || true
       npx prisma migrate deploy 2>&1 && echo "✅ Migrations applied after resolve --applied" && exit 0

@@ -31,13 +31,22 @@ CREATE UNIQUE INDEX IF NOT EXISTS "country_configs_code_key" ON "country_configs
 CREATE INDEX IF NOT EXISTS "country_configs_isActive_idx" ON "country_configs"("isActive");
 CREATE INDEX IF NOT EXISTS "country_configs_code_idx" ON "country_configs"("code");
 
--- Handle phone_code_sends unique constraint (if not already added)
+-- phone is already UNIQUE via PRIMARY KEY (20260203120000); only add named constraint if missing
 DO $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'phone_code_sends'::regclass
+          AND contype = 'p'
+    ) AND NOT EXISTS (
+        SELECT 1 FROM pg_constraint
         WHERE conname = 'phone_code_sends_phone_key'
-        AND conrelid = 'phone_code_sends'::regclass
+          AND conrelid = 'phone_code_sends'::regclass
+    ) AND NOT EXISTS (
+        SELECT 1 FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relname = 'phone_code_sends_phone_key'
+          AND n.nspname = 'public'
     ) THEN
         ALTER TABLE "phone_code_sends" ADD CONSTRAINT "phone_code_sends_phone_key" UNIQUE ("phone");
     END IF;
