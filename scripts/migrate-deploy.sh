@@ -127,80 +127,54 @@ if echo "$MIGRATE_OUTPUT" | grep -q "P3005\|not empty"; then
   fi
 fi
 
-# Si falla con P3018 o P3009 (migración fallida), resolverla
+# Si falla con P3018 o P3009 (migración fallida), resolver la migración que Prisma reporta (no la última del folder)
 if echo "$MIGRATE_OUTPUT" | grep -q "P3018\|P3009\|failed to apply\|found failed migrations"; then
   echo "⚠️  A migration failed. Attempting to resolve..."
-  
-  MIGRATIONS_DIR="prisma/migrations"
-  if [ -d "$MIGRATIONS_DIR" ]; then
-    # Obtener todas las migraciones y ordenarlas
-    MIGRATIONS=($(ls -1 "$MIGRATIONS_DIR" | grep -E '^[0-9]' | sort))
-    
-    # Resolver la última migración
-    if [ ${#MIGRATIONS[@]} -gt 0 ]; then
-      last_migration="${MIGRATIONS[-1]}"
-      echo "🔧 Resolving failed migration $last_migration..."
-      
-      # Si el error indica que la tabla ya existe, marcar como aplicada
-      if echo "$MIGRATE_OUTPUT" | grep -q "already exists\|relation.*already exists"; then
-        echo "   Tables already exist, marking migration as applied..."
-        npx prisma migrate resolve --applied "$last_migration" 2>/dev/null || true
-      else
-        # Si no, intentar resolver como rolled-back primero
-        echo "   Marking migration as rolled-back..."
-        npx prisma migrate resolve --rolled-back "$last_migration" 2>/dev/null || \
-        # Si eso falla, intentar resolver como aplicada
-        npx prisma migrate resolve --applied "$last_migration" 2>/dev/null || true
-      fi
+
+  FAILED_MIGRATION=$(echo "$MIGRATE_OUTPUT" | sed -n 's/.*The `\([^`]*\)`.*/\1/p' | head -1)
+
+  if [ -z "$FAILED_MIGRATION" ]; then
+    MIGRATIONS_DIR="prisma/migrations"
+    if [ -d "$MIGRATIONS_DIR" ]; then
+      FAILED_MIGRATION=$(ls -1 "$MIGRATIONS_DIR" | grep -E '^[0-9]' | sort | tail -1)
     fi
-    
-    # Intentar aplicar migraciones nuevamente
-    echo "🔄 Retrying migration deployment..."
-    RETRY_OUTPUT=$(npx prisma migrate deploy 2>&1)
-    RETRY_EXIT_CODE=$?
-    
-    if [ $RETRY_EXIT_CODE -eq 0 ]; then
-      echo "$RETRY_OUTPUT"
-      echo "✅ Migrations applied successfully!"
-      
-      # Ejecutar seed después de las migraciones
-      echo ""
-      echo "🌱 Running database seeds..."
-      npx ts-node scripts/seed-all.ts
-      
-      if [ $? -eq 0 ]; then
-        echo "✅ Seeding completed successfully!"
-      else
-        echo "⚠️  Seeding had errors, but continuing..."
-      fi
-      
-      exit 0
-    fi
-    
-    # Si el error es que la tabla ya existe, marcar como aplicada y salir
-    if echo "$RETRY_OUTPUT" | grep -q "already exists\|relation.*already exists"; then
-      echo "   Tables already exist, marking migration as applied..."
-      npx prisma migrate resolve --applied "$last_migration" 2>/dev/null || true
-      echo "✅ Migration marked as applied (tables already exist)"
-      
-      # Ejecutar seed después de las migraciones
-      echo ""
-      echo "🌱 Running database seeds..."
-      npx ts-node scripts/seed-all.ts
-      
-      if [ $? -eq 0 ]; then
-        echo "✅ Seeding completed successfully!"
-      else
-        echo "⚠️  Seeding had errors, but continuing..."
-      fi
-      
-      exit 0
-    fi
-    
-    # Si aún falla, mostrar el error
-    echo "❌ Migration still failed after resolution attempt:"
-    echo "$RETRY_OUTPUT"
   fi
+
+  if [ -n "$FAILED_MIGRATION" ]; then
+    echo "🔧 Resolving failed migration: $FAILED_MIGRATION"
+
+    if echo "$MIGRATE_OUTPUT" | grep -q "already exists\|relation.*already exists"; then
+      echo "   Objects already exist, marking as applied..."
+      npx prisma migrate resolve --applied "$FAILED_MIGRATION" 2>/dev/null || true
+    else
+      echo "   Marking as rolled-back so it can be re-applied..."
+      npx prisma migrate resolve --rolled-back "$FAILED_MIGRATION" 2>/dev/null || true
+    fi
+  fi
+
+  echo "🔄 Retrying migration deployment..."
+  RETRY_OUTPUT=$(npx prisma migrate deploy 2>&1)
+  RETRY_EXIT_CODE=$?
+
+  if [ $RETRY_EXIT_CODE -eq 0 ]; then
+    echo "$RETRY_OUTPUT"
+    echo "✅ Migrations applied successfully!"
+    echo ""
+    echo "🌱 Running database seeds..."
+    npx ts-node scripts/seed-all.ts
+    exit 0
+  fi
+
+  if echo "$RETRY_OUTPUT" | grep -q "already exists\|relation.*already exists"; then
+    FAILED_RETRY=$(echo "$RETRY_OUTPUT" | sed -n 's/.*The `\([^`]*\)`.*/\1/p' | head -1)
+    if [ -n "$FAILED_RETRY" ]; then
+      npx prisma migrate resolve --applied "$FAILED_RETRY" 2>/dev/null || true
+      npx prisma migrate deploy 2>&1 && echo "✅ Migrations applied after resolve --applied" && exit 0
+    fi
+  fi
+
+  echo "❌ Migration still failed after resolution attempt:"
+  echo "$RETRY_OUTPUT"
 fi
 
 # Si aún falla, verificar si es un error de conexión
