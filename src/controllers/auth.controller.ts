@@ -13,16 +13,6 @@ export class AuthController {
 
       const result = await authService.register(data);
 
-      if (!result.user.country) {
-        const savedCountry = await authService.savePreferredCountryIfValid(
-          result.user.id,
-          req.suggestedCountry,
-        );
-        if (savedCountry) {
-          result.user.country = savedCountry;
-        }
-      }
-
       res.status(201).json({
         success: true,
         data: {
@@ -47,14 +37,6 @@ export class AuthController {
     try {
       const data: LoginDto = req.body;
       const result = await authService.login(data);
-      // Si el usuario autenticado no tiene país preferido, guardar sugerido si es válido
-      if (!result.user.country) {
-        const suggested = req.suggestedCountry;
-        const savedCountry = await authService.savePreferredCountryIfValid(result.user.id, suggested);
-        if (savedCountry) {
-          result.user.country = savedCountry;
-        }
-      }
       res.status(200).json({
         success: true,
         data: {
@@ -164,15 +146,7 @@ export class AuthController {
         });
         return;
       }
-      let user = await authService.getCurrentUser(userId);
-      // Si el usuario autenticado no tiene país preferido, guardar sugerido si es válido
-      if (user && !user.country) {
-        const suggested = req.suggestedCountry;
-        const savedCountry = await authService.savePreferredCountryIfValid(user.id, suggested);
-        if (savedCountry) {
-          user = { ...user, country: savedCountry };
-        }
-      }
+      const user = await authService.getCurrentUser(userId);
       if (!user) {
         res.status(404).json({
           success: false,
