@@ -9,6 +9,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
+    "repair:schema": "bash scripts/repair-production-schema.sh",
     "prisma:studio": "prisma studio --port 5558",
     "prisma:push": "prisma db push",
     "postinstall": "prisma generate",

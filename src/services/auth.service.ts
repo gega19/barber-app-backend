@@ -73,17 +73,18 @@ export class AuthService {
      * Devuelve el país guardado o null si ya tenía uno.
      */
     public async savePreferredCountryIfValid(userId: string, suggested?: string): Promise<string | null> {
+      const normalized = (suggested || '').trim().toUpperCase();
+      if (!normalized) return null;
+
       const activeCountries = await countryConfigService.getActiveCountries();
       const codes = activeCountries.map((c) => c.code.toUpperCase());
-      let toSave = (suggested || '').toUpperCase();
-      if (!codes.includes(toSave)) {
-        toSave = 'VE';
-      }
-      // Actualizar solo si el usuario no tiene país
+      if (!codes.includes(normalized)) return null;
+
       const user = await prisma.user.findUnique({ where: { id: userId }, select: { country: true } });
       if (!user || user.country) return null;
-      await prisma.user.update({ where: { id: userId }, data: { country: toSave } });
-      return toSave;
+
+      await prisma.user.update({ where: { id: userId }, data: { country: normalized } });
+      return normalized;
     }
   async register(data: RegisterDto): Promise<AuthResponse> {
     // Check if user already exists

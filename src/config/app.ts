@@ -8,6 +8,9 @@ import { config } from './env';
 export const createApp = (): Application => {
   const app = express();
 
+  // Needed behind nginx/docker so req.ip and X-Forwarded-* are interpreted correctly
+  app.set('trust proxy', true);
+
   // Security Middleware
   // En desarrollo, desactivar CSP para evitar problemas con imágenes
   const helmetConfig: any = {

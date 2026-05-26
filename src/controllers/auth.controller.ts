@@ -10,12 +10,28 @@ export class AuthController {
   async register(req: Request, res: Response): Promise<void> {
     try {
       const data: RegisterDto = req.body;
-      
+
       const result = await authService.register(data);
-      
+
+      if (!result.user.country) {
+        const savedCountry = await authService.savePreferredCountryIfValid(
+          result.user.id,
+          req.suggestedCountry,
+        );
+        if (savedCountry) {
+          result.user.country = savedCountry;
+        }
+      }
+
       res.status(201).json({
         success: true,
-        data: result,
+        data: {
+          ...result,
+          user: {
+            ...result.user,
+            suggestedCountry: !result.user.country ? req.suggestedCountry : undefined,
+          },
+        },
         message: 'User registered successfully',
       });
     } catch (error) {
@@ -41,7 +57,13 @@ export class AuthController {
       }
       res.status(200).json({
         success: true,
-        data: result,
+        data: {
+          ...result,
+          user: {
+            ...result.user,
+            suggestedCountry: !result.user.country ? req.suggestedCountry : undefined,
+          },
+        },
         message: 'Login successful',
       });
     } catch (error) {

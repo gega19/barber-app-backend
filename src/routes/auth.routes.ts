@@ -35,8 +35,8 @@ const validate = (validations: any[]) => {
 };
 
 // Public routes
-router.post('/register', validate(registerValidator), authController.register.bind(authController));
-router.post('/login', validate(loginValidator), authController.login.bind(authController));
+router.post('/register', validate(registerValidator), detectCountryMiddleware, authController.register.bind(authController));
+router.post('/login', validate(loginValidator), detectCountryMiddleware, authController.login.bind(authController));
 router.post('/refresh-token', validate(refreshTokenValidator), authController.refreshToken.bind(authController));
 router.post(
   '/request-password-reset-code',
