@@ -147,12 +147,15 @@ export class BarberPaymentOptionService {
     const nextLabel = (input.name ?? current.label).trim();
     const nextIcon = input.icon !== undefined ? input.icon : current.icon;
     const nextTemplateId = input.templateId !== undefined ? input.templateId : current.templateId;
-    const nextConfig = input.config !== undefined ? input.config : (current.instructions as Record<string, unknown> | null);
+    const nextConfig =
+      input.config !== undefined
+        ? input.config
+        : (current.instructions as Record<string, unknown> | null);
     const nextKind = nextTemplateId ? BarberPaymentOptionKind.TEMPLATE : current.kind;
 
-    const created = await prisma.barberPaymentOption.create({
+    const updated = await prisma.barberPaymentOption.update({
+      where: { id },
       data: {
-        barberId: current.barberId,
         kind: nextKind,
         templateId: nextTemplateId,
         label: nextLabel,
@@ -163,25 +166,34 @@ export class BarberPaymentOptionService {
       },
     });
 
-    await prisma.barberPaymentOption.update({
-      where: { id },
-      data: { isEnabled: false },
-    });
-
-    return this.toDto(created);
+    return this.toDto(updated);
   }
 
-  async disableBarberPaymentOption(id: string): Promise<void> {
+  /** Desactivar o reactivar sin borrar el registro (aparece en lista de desactivados). */
+  async setBarberPaymentOptionEnabled(id: string, isEnabled: boolean): Promise<PaymentMethodDto> {
     const current = await prisma.barberPaymentOption.findUnique({ where: { id } });
 
     if (!current) {
       throw new Error('Método de pago no encontrado');
     }
 
-    await prisma.barberPaymentOption.update({
+    const updated = await prisma.barberPaymentOption.update({
       where: { id },
-      data: { isEnabled: false },
+      data: { isEnabled },
     });
+
+    return this.toDto(updated);
+  }
+
+  /** Elimina el método de forma permanente (no aparece en desactivados). */
+  async deleteBarberPaymentOption(id: string): Promise<void> {
+    const current = await prisma.barberPaymentOption.findUnique({ where: { id } });
+
+    if (!current) {
+      throw new Error('Método de pago no encontrado');
+    }
+
+    await prisma.barberPaymentOption.delete({ where: { id } });
   }
 }
 

@@ -124,7 +124,45 @@ class BarberPaymentOptionController {
     }
   }
 
-  async disable(req: Request, res: Response): Promise<void> {
+  async setEnabled(req: Request, res: Response): Promise<void> {
+    try {
+      const { id } = req.params;
+      const { isActive } = req.body;
+
+      if (typeof isActive !== 'boolean') {
+        res.status(400).json({ success: false, message: 'isActive (boolean) es requerido' });
+        return;
+      }
+
+      const current = await prisma.barberPaymentOption.findUnique({
+        where: { id },
+        select: { barberId: true },
+      });
+
+      if (!current) {
+        res.status(404).json({ success: false, message: 'Método de pago no encontrado' });
+        return;
+      }
+
+      const allowed = await assertCanManageBarber(req, current.barberId);
+      if (!allowed) {
+        res.status(403).json({ success: false, message: 'No tienes permisos para modificar este método de pago' });
+        return;
+      }
+
+      const data = await barberPaymentOptionService.setBarberPaymentOptionEnabled(id, isActive);
+      res.status(200).json({
+        success: true,
+        data,
+        message: isActive ? 'Método activado' : 'Método desactivado',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to update payment option status';
+      res.status(500).json({ success: false, message });
+    }
+  }
+
+  async delete(req: Request, res: Response): Promise<void> {
     try {
       const { id } = req.params;
 
@@ -140,14 +178,14 @@ class BarberPaymentOptionController {
 
       const allowed = await assertCanManageBarber(req, current.barberId);
       if (!allowed) {
-        res.status(403).json({ success: false, message: 'No tienes permisos para desactivar este método de pago' });
+        res.status(403).json({ success: false, message: 'No tienes permisos para eliminar este método de pago' });
         return;
       }
 
-      await barberPaymentOptionService.disableBarberPaymentOption(id);
-      res.status(200).json({ success: true, message: 'Método de pago desactivado' });
+      await barberPaymentOptionService.deleteBarberPaymentOption(id);
+      res.status(200).json({ success: true, message: 'Método de pago eliminado' });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to disable payment option';
+      const message = error instanceof Error ? error.message : 'Failed to delete payment option';
       res.status(500).json({ success: false, message });
     }
   }
