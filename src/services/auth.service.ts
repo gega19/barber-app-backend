@@ -1,3 +1,5 @@
+import crypto from 'crypto';
+import { OAuth2Client } from 'google-auth-library';
 import prisma from '../config/prisma';
 import { config } from '../config/env';
 import { hashPassword, comparePassword } from '../utils/hash';
@@ -52,6 +54,10 @@ export interface RegisterDto {
 export interface LoginDto {
   email: string;
   password: string;
+}
+
+export interface GoogleLoginDto {
+  idToken: string;
 }
 
 export interface RequestPasswordResetCodeDto {
@@ -252,6 +258,185 @@ export class AuthService {
     };
   }
 
+  async loginWithGoogle(data: GoogleLoginDto): Promise<AuthResponse> {
+    if (!config.google.clientId) {
+      throw new Error('Google Sign-In is not configured on the server');
+    }
+
+    const client = new OAuth2Client(config.google.clientId);
+    let payload;
+    try {
+      const ticket = await client.verifyIdToken({
+        idToken: data.idToken,
+        audience: config.google.clientId,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      throw new Error('Invalid Google token');
+    }
+
+    if (!payload?.sub || !payload.email) {
+      throw new Error('Invalid Google token payload');
+    }
+
+    if (payload.email_verified === false) {
+      throw new Error('Google email is not verified');
+    }
+
+    const googleId = payload.sub;
+    const email = payload.email.toLowerCase();
+    const name = payload.name || email.split('@')[0];
+    const picture = payload.picture || null;
+
+    let user = await prisma.user.findFirst({
+      where: {
+        OR: [{ googleId }, { email }],
+      },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        mustUpdatePassword: true,
+        phone: true,
+        phoneVerifiedAt: true,
+        avatar: true,
+        avatarSeed: true,
+        location: true,
+        country: true,
+        gender: true,
+        role: true,
+        workplaceId: true,
+        googleId: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    if (user) {
+      if (!user.googleId) {
+        user = await prisma.user.update({
+          where: { id: user.id },
+          data: {
+            googleId,
+            ...(picture && !user.avatar ? { avatar: picture } : {}),
+          },
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            mustUpdatePassword: true,
+            phone: true,
+            phoneVerifiedAt: true,
+            avatar: true,
+            avatarSeed: true,
+            location: true,
+            country: true,
+            gender: true,
+            role: true,
+            workplaceId: true,
+            googleId: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        });
+      }
+    } else {
+      const hashedPassword = await hashPassword(
+        crypto.randomBytes(32).toString('hex'),
+      );
+      const avatarSeed = `${email}-${Date.now()}`;
+
+      user = await prisma.user.create({
+        data: {
+          email,
+          googleId,
+          name,
+          password: hashedPassword,
+          avatar: picture,
+          avatarSeed,
+        },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          mustUpdatePassword: true,
+          phone: true,
+          phoneVerifiedAt: true,
+          avatar: true,
+          avatarSeed: true,
+          location: true,
+          country: true,
+          gender: true,
+          role: true,
+          workplaceId: true,
+          googleId: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+    }
+
+    if (!user.avatarSeed) {
+      const avatarSeed = `${user.email}-${Date.now()}`;
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { avatarSeed },
+      });
+      user.avatarSeed = avatarSeed;
+    }
+
+    const accessToken = generateAccessToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role.toString(),
+      workplaceId: user.workplaceId || undefined,
+    });
+
+    const refreshToken = generateRefreshToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role.toString(),
+      workplaceId: user.workplaceId || undefined,
+    });
+
+    await prisma.refreshToken.create({
+      data: {
+        token: refreshToken,
+        userId: user.id,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      },
+    });
+
+    const barber = await prisma.barber.findUnique({
+      where: { email: user.email },
+      select: { id: true },
+    });
+
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        mustUpdatePassword: user.mustUpdatePassword,
+        phone: user.phone,
+        phoneVerifiedAt: user.phoneVerifiedAt,
+        avatar: user.avatar,
+        avatarSeed: user.avatarSeed,
+        location: user.location,
+        country: user.country,
+        gender: user.gender,
+        role: user.role.toString() as 'ADMIN' | 'CLIENT' | 'USER' | 'BARBERSHOP',
+        workplaceId: user.workplaceId,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+        isBarber: !!barber,
+        barberId: barber?.id,
+      },
+      accessToken,
+      refreshToken,
+    };
+  }
+
   async requestPasswordResetCode(data: RequestPasswordResetCodeDto): Promise<void> {
     console.log('[auth.service] requestPasswordResetCode - buscando usuario con email:', data.email);
     const user = await prisma.user.findUnique({
@@ -260,6 +445,7 @@ export class AuthService {
         id: true,
         email: true,
         name: true,
+        googleId: true,
       },
     });
 
@@ -267,6 +453,13 @@ export class AuthService {
       console.log('[auth.service] requestPasswordResetCode - usuario NO encontrado');
       throw new Error('User not found with this email');
     }
+
+    if (user.googleId) {
+      throw new Error(
+        'Esta cuenta usa Google para iniciar sesión. Usa "Continuar con Google" en la app.',
+      );
+    }
+
     console.log('[auth.service] requestPasswordResetCode - usuario encontrado:', user.id, user.email);
 
     const code = Math.floor(100000 + Math.random() * 900000).toString();
@@ -757,7 +950,7 @@ export class AuthService {
     return { user: updatedUser, barberId };
   }
 
-  async deleteAccount(userId: string, password: string): Promise<void> {
+  async deleteAccount(userId: string, password?: string): Promise<void> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
     });
@@ -766,10 +959,21 @@ export class AuthService {
       throw new Error('User not found');
     }
 
-    const isPasswordValid = await comparePassword(password, user.password);
-
-    if (!isPasswordValid) {
-      throw new Error('Contraseña incorrecta');
+    if (user.googleId) {
+      if (password) {
+        const isPasswordValid = await comparePassword(password, user.password);
+        if (!isPasswordValid) {
+          throw new Error('Contraseña incorrecta');
+        }
+      }
+    } else {
+      if (!password) {
+        throw new Error('Password is required');
+      }
+      const isPasswordValid = await comparePassword(password, user.password);
+      if (!isPasswordValid) {
+        throw new Error('Contraseña incorrecta');
+      }
     }
 
     // Check if user has a barber profile

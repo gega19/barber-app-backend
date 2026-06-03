@@ -76,6 +76,9 @@ JWT_REFRESH_EXPIRES_IN=7d
 # CORS
 CORS_ORIGIN=http://localhost:3000
 
+# Google Sign-In (OAuth 2.0 Web Client ID)
+GOOGLE_CLIENT_ID=your-web-client-id.apps.googleusercontent.com
+
 # Security
 BCRYPT_ROUNDS=10
 ```

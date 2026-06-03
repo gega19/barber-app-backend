@@ -47,6 +47,27 @@ export class AuthController {
     }
   }
 
+  async googleLogin(req: Request, res: Response): Promise<void> {
+    try {
+      const { idToken } = req.body;
+
+      const result = await authService.loginWithGoogle({ idToken });
+
+      res.status(200).json({
+        success: true,
+        data: result,
+        message: 'Google login successful',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Google login failed';
+      const statusCode = message.includes('not configured') ? 503 : 401;
+      res.status(statusCode).json({
+        success: false,
+        message,
+      });
+    }
+  }
+
   async logout(req: Request, res: Response): Promise<void> {
     try {
       const userId = req.user?.userId;
@@ -285,14 +306,6 @@ export class AuthController {
       }
 
       const { password } = req.body;
-
-      if (!password) {
-        res.status(400).json({
-          success: false,
-          message: 'Password is required',
-        });
-        return;
-      }
 
       await authService.deleteAccount(userId, password);
 

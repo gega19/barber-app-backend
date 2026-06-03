@@ -32,6 +32,14 @@ export const registerValidator: ValidationChain[] = [
     .withMessage('Location must be at least 3 characters long'),
 ];
 
+export const googleLoginValidator: ValidationChain[] = [
+  body('idToken')
+    .notEmpty()
+    .withMessage('Google idToken is required')
+    .isString()
+    .withMessage('Google idToken must be a string'),
+];
+
 export const loginValidator: ValidationChain[] = [
   body('email')
     .isEmail()

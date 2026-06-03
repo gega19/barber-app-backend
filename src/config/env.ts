@@ -94,6 +94,10 @@ export const config = {
 
   mail: getMailConfig(),
 
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID || '',
+  },
+
   phoneCodeCooldownSeconds: parseInt(
     process.env.PHONE_CODE_COOLDOWN_SECONDS || '60',
     10,
