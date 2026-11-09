@@ -271,7 +271,9 @@ model Appointment {
   service                Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
   barberPaymentOption    BarberPaymentOption? @relation(fields: [barberPaymentOptionId], references: [id], onDelete: SetNull)
 
-  @@unique([barberId, date, time]) // Prevenir doble reserva del mismo slot
+  // Active-slot uniqueness is a partial index maintained in migration
+  // 20261108143000_release_cancelled_slots (Prisma cannot model partial indexes).
+  @@index([barberId, date, time])
   @@index([userId])
   @@index([barberId])
   @@index([date])

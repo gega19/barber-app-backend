@@ -182,6 +182,13 @@ export class AppointmentService {
 
     // Usar transacción para prevenir race conditions
     return await prisma.$transaction(async (tx: any) => {
+      if (data.serviceId) {
+        const service = await tx.service.findFirst({
+          where: { id: data.serviceId, barberId: data.barberId },
+          select: { id: true },
+        });
+        if (!service) throw new Error('Servicio no disponible para este barbero');
+      }
       // 1. Verificar que el slot esté disponible
       const availableSlots = await barberAvailabilityService.getAvailableSlots(
         data.barberId,

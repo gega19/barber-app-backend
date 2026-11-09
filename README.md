@@ -178,3 +178,11 @@ npm run prisma:migrate
 - SQLite con Prisma ORM para desarrollo
 - TypeScript estricto
 - Base de datos lista para usar
+
+## Verificación local del recorrido de reservas
+
+Con PostgreSQL local configurado en `.env`, ejecuta `npx prisma migrate deploy` y levanta la API con `npm run dev`. En otra terminal, `npm run test:booking:local` verifica reservas de invitado y usuario, métodos de pago por barbero, servicios, horarios, cancelaciones y concurrencia. El script solo acepta API y base de datos locales; crea sus propios registros temporales y los elimina al terminar.
+
+La migración `20261108143000_release_cancelled_slots` conserva el historial de citas canceladas y protege la unicidad de turnos activos mediante un índice parcial de PostgreSQL. Este índice se mantiene en SQL; usa las migraciones versionadas para desplegarlo.
+
+El dashboard del backoffice consulta `/api/stats/dashboard`. Los importes son estimaciones con los precios actuales de los servicios, separados por moneda; no representan cobros verificados.

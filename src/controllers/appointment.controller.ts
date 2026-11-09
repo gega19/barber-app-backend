@@ -68,6 +68,20 @@ class AppointmentController {
         return;
       }
 
+      if (typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+        res.status(400).json({ success: false, message: 'La hora debe tener formato HH:MM' });
+        return;
+      }
+      const guestName = typeof clientName === 'string' ? clientName.trim() : '';
+      const guestPhone = typeof clientPhone === 'string' ? clientPhone.trim() : '';
+      if ((!userId || clientName !== undefined) &&
+          (guestName.length < 2 || guestName.length > 120 ||
+           !/^\+?[\d\s().-]+$/.test(guestPhone) ||
+           guestPhone.replace(/\D/g, '').length < 7 || guestPhone.replace(/\D/g, '').length > 15)) {
+        res.status(400).json({ success: false, message: 'Escribe un nombre y un teléfono válidos para la reserva de invitado' });
+        return;
+      }
+
       // Validar formato de currentTime si se proporciona (formato: "HH:MM")
       let clientCurrentTime: string | null = null;
       if (currentTime && typeof currentTime === 'string') {
@@ -115,7 +129,7 @@ class AppointmentController {
 
       // Determinar si es una cita de invitado (manual) o de usuario registrado
       // Si se proporciona clientName, asumimos que es una cita manual (guest)
-      const appointmentUserId = clientName ? null : userId;
+      const appointmentUserId = guestName ? null : userId;
 
       // Crear la cita
       const appointment = await appointmentService.createAppointment({
@@ -128,8 +142,8 @@ class AppointmentController {
         paymentProof: paymentProof as string | undefined,
         notes: notes as string | undefined,
         clientCurrentTime: clientCurrentTime, // Pasar la hora del cliente
-        clientName: clientName as string | undefined,
-        clientPhone: clientPhone as string | undefined,
+        clientName: guestName || undefined,
+        clientPhone: guestPhone || undefined,
       });
 
       res.status(201).json({
@@ -141,9 +155,11 @@ class AppointmentController {
       const message = error instanceof Error ? error.message : 'Failed to create appointment';
 
       // Manejar errores específicos
-      if (message.includes('no está disponible') || message.includes('ya está reservado')) {
+      if ((error as { code?: string })?.code === 'P2002') {
+        res.status(409).json({ success: false, message: 'Este horario ya está reservado. Elige otro turno disponible.' });
+      } else if (message.includes('no está disponible') || message.includes('ya está reservado')) {
         res.status(409).json({ success: false, message });
-      } else if (message.includes('no válido')) {
+      } else if (message.includes('no válido') || message.includes('Servicio no disponible')) {
         res.status(400).json({ success: false, message });
       } else {
         res.status(500).json({ success: false, message });

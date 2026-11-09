@@ -27,7 +27,10 @@
     "seed:competition-points": "ts-node scripts/seed-competition-points.ts",
     "seed:competition-test": "ts-node scripts/seed-competition-for-test.ts",
     "test:competition": "ts-node scripts/test-competition-flow.ts",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "test:booking:local": "node scripts/test-booking-local.cjs",
+    "dev:admin": "node scripts/ensure-local-admin.cjs",
+    "test:backoffice:local": "node scripts/test-backoffice-local.cjs"
   },
   "keywords": [],
   "author": "",

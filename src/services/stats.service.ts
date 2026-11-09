@@ -14,6 +14,7 @@ export interface DashboardStats {
   totalAppointments: number;
   totalBarbers: number;
   totalRevenue: number;
+  revenueByCurrency: Array<{ currencyCode: string; amount: number }>;
   pendingAppointments: number;
   averageRating: number;
 }
@@ -42,9 +43,12 @@ class StatsService {
         status: 'COMPLETED',
       },
       include: {
+        service: { select: { price: true } },
         barber: {
           select: {
             price: true,
+            priceCurrencyCode: true,
+            country: true,
           },
         },
       },
@@ -52,8 +56,20 @@ class StatsService {
 
     // Calculate total revenue from completed appointments
     const totalRevenue = completedAppointments.reduce((sum, appointment) => {
-      return sum + (appointment.barber?.price || 0);
+      return sum + (appointment.service?.price ?? appointment.barber?.price ?? 0);
     }, 0);
+
+    const countries = await prisma.countryConfig.findMany({ select: { code: true, currency: true } });
+    const currencyByCountry = new Map(countries.map(country => [country.code, country.currency]));
+    const totals = new Map<string, number>();
+    for (const appointment of completedAppointments) {
+      const currency = appointment.barber.priceCurrencyCode || currencyByCountry.get(appointment.barber.country || 'VE') || 'USD';
+      const amount = appointment.service?.price ?? appointment.barber.price ?? 0;
+      totals.set(currency, (totals.get(currency) || 0) + amount);
+    }
+    const revenueByCurrency = Array.from(totals, ([currencyCode, amount]) => ({
+      currencyCode, amount: Math.round(amount * 100) / 100,
+    })).sort((a, b) => a.currencyCode.localeCompare(b.currencyCode));
 
     // Get average rating from reviews table
     // First, get all reviews (rating is Int, not nullable)
@@ -92,6 +108,7 @@ class StatsService {
       totalAppointments,
       totalBarbers,
       totalRevenue: Math.round(totalRevenue * 100) / 100,
+      revenueByCurrency,
       pendingAppointments,
       averageRating: Math.round(averageRating * 10) / 10, // Round to 1 decimal
     };
@@ -152,6 +169,7 @@ class StatsService {
         },
       },
       include: {
+        service: { select: { price: true } },
         barber: {
           select: {
             price: true,
@@ -166,7 +184,7 @@ class StatsService {
 
     completedAppointments.forEach((appointment) => {
       const monthKey = getUtcMonthKey(appointment.date);
-      const revenue = appointment.barber?.price || 0;
+      const revenue = appointment.service?.price ?? appointment.barber?.price ?? 0;
       monthMap.set(monthKey, (monthMap.get(monthKey) || 0) + revenue);
     });
 
