@@ -47,6 +47,7 @@ model User {
   reviewList    Review[]
   fcmTokens     FcmToken[]
   favoriteBarbers FavoriteBarber[]
+  cutPreferences CutPreference[]
   workplaceId   String?
   workplace     Workplace?     @relation("WorkplaceUsers", fields: [workplaceId], references: [id])
 
@@ -150,6 +151,7 @@ model Barber {
   winnerPeriods   CompetitionPeriod[]  @relation("CompetitionWinner")
   priceCurrency   SupportedCurrency?   @relation(fields: [priceCurrencyCode], references: [code], onDelete: SetNull)
   paymentOptions  BarberPaymentOption[]
+  cutPreferences CutPreference[]
 
   @@map("barbers")
 }
@@ -262,6 +264,8 @@ model Appointment {
   paymentStatus          String?  @default("PENDING") // PENDING, VERIFIED, REJECTED
   paymentProof  String?  // URL del comprobante de pago
   notes         String?
+  referenceImageUrl String?
+  reschedules AppointmentReschedule[]
   reminder24hSentAt DateTime?
   reminder1hSentAt  DateTime?
   createdAt     DateTime @default(now())
@@ -595,4 +599,35 @@ model BarberPaymentOption {
 
   @@index([barberId])
   @@map("barber_payment_options")
+}
+
+model CutPreference {
+  id String @id @default(cuid())
+  userId String
+  barberId String
+  notes String @default("")
+  referenceImageUrl String?
+  intervalDays Int?
+  nextReminderAt DateTime?
+  lastReminderSentAt DateTime?
+  updatedAt DateTime @updatedAt
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  barber Barber @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  @@unique([userId, barberId])
+  @@index([nextReminderAt])
+  @@map("cut_preferences")
+}
+
+model AppointmentReschedule {
+  id String @id @default(cuid())
+  appointmentId String
+  actorId String
+  previousDate DateTime
+  previousTime String
+  newDate DateTime
+  newTime String
+  createdAt DateTime @default(now())
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  @@index([appointmentId])
+  @@map("appointment_reschedules")
 }

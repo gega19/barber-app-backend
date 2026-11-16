@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import appointmentService from '../services/appointment.service';
 import competitionService from '../services/competition.service';
 import prisma from '../config/prisma';
+import { referenceImage, RetentionError } from '../services/retention.service';
 import countryConfigService from '../services/country-config.service';
 import { getTodayYmdInTimezone, parseYmdAsUtcDate, appointmentStorageYmd } from '../utils/timezone';
 
@@ -57,7 +58,7 @@ class AppointmentController {
     try {
       const userId = req.user?.userId;
 
-      const { barberId, serviceId, date, time, paymentMethod, paymentProof, notes, currentTime, clientName, clientPhone } = req.body;
+      const { barberId, serviceId, date, time, paymentMethod, paymentProof, notes, currentTime, clientName, clientPhone, referenceImageUrl } = req.body;
 
       // Validaciones
       if (!barberId || !date || !time || !paymentMethod) {
@@ -140,7 +141,8 @@ class AppointmentController {
         time: time as string,
         paymentMethod: paymentMethod as string,
         paymentProof: paymentProof as string | undefined,
-        notes: notes as string | undefined,
+        notes: typeof notes === 'string' ? notes.trim().slice(0, 1000) : undefined,
+        referenceImageUrl: referenceImage(referenceImageUrl) ?? undefined,
         clientCurrentTime: clientCurrentTime, // Pasar la hora del cliente
         clientName: guestName || undefined,
         clientPhone: guestPhone || undefined,
@@ -155,7 +157,9 @@ class AppointmentController {
       const message = error instanceof Error ? error.message : 'Failed to create appointment';
 
       // Manejar errores específicos
-      if ((error as { code?: string })?.code === 'P2002') {
+      if (error instanceof RetentionError) {
+        res.status(error.status).json({ success: false, message: error.message });
+      } else if ((error as { code?: string })?.code === 'P2002') {
         res.status(409).json({ success: false, message: 'Este horario ya está reservado. Elige otro turno disponible.' });
       } else if (message.includes('no está disponible') || message.includes('ya está reservado')) {
         res.status(409).json({ success: false, message });
@@ -192,6 +196,14 @@ class AppointmentController {
   async getAppointmentById(req: Request, res: Response): Promise<void> {
     try {
       const { id } = req.params;
+      const [record, actor] = await Promise.all([
+        prisma.appointment.findUnique({ where: { id }, select: { userId: true, barber: { select: { email: true, workplaceId: true } } } }),
+        prisma.user.findUnique({ where: { id: req.user!.userId }, select: { email: true, role: true, workplaceId: true } }),
+      ]);
+      if (!record) { res.status(404).json({ success: false, message: 'Cita no encontrada' }); return; }
+      if (!actor || (record.userId !== req.user!.userId && record.barber.email !== actor.email && actor.role !== 'ADMIN' && !(actor.role === 'BARBERSHOP' && actor.workplaceId && actor.workplaceId === record.barber.workplaceId))) {
+        res.status(403).json({ success: false, message: 'No tienes permiso para consultar esta cita' }); return;
+      }
       const appointment = await appointmentService.getAppointmentById(id);
 
       res.status(200).json({

@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import appointmentController from '../controllers/appointment.controller';
 import { authenticate, optionalAuthenticate } from '../middleware/auth.middleware';
+import retentionService from '../services/retention.service';
+import { retentionHandler } from './retention.routes';
 import { requireRole } from '../middleware/role.middleware';
 
 const router = Router();
@@ -18,6 +20,7 @@ router.get('/', authenticate, appointmentController.getMyAppointments.bind(appoi
 router.post('/', optionalAuthenticate, appointmentController.createAppointment.bind(appointmentController));
 router.get('/barber/:barberId/queue', authenticate, appointmentController.getBarberQueue.bind(appointmentController));
 router.get('/:id', authenticate, appointmentController.getAppointmentById.bind(appointmentController));
+router.put('/:id/reschedule', authenticate, retentionHandler(req => retentionService.reschedule(req.params.id, req.user!.userId, String(req.body.date ?? ''), String(req.body.time ?? ''))));
 router.put('/:id/cancel', authenticate, appointmentController.cancelAppointment.bind(appointmentController));
 router.put('/:id/attend', authenticate, appointmentController.markAsAttended.bind(appointmentController));
 

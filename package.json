@@ -19,6 +19,7 @@
     "seed:payment-methods": "node seed-payment-methods.js",
     "seed:real": "ts-node prisma/seed-real-data.ts",
     "seed:dev": "ts-node prisma/seed-dev.ts",
+    "seed:dev:payments": "ts-node scripts/seed-dev-payments.ts",
     "seed:multicountry": "ts-node prisma/seed-multicountry-barbers.ts",
     "seed:barber-financial": "ts-node prisma/seed-barber-financial-backfill.ts",
     "seed:admin": "ts-node scripts/update-user-roles.ts",
@@ -30,7 +31,8 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "test:booking:local": "node scripts/test-booking-local.cjs",
     "dev:admin": "node scripts/ensure-local-admin.cjs",
-    "test:backoffice:local": "node scripts/test-backoffice-local.cjs"
+    "test:backoffice:local": "node scripts/test-backoffice-local.cjs",
+    "test:retention:local": "node scripts/test-retention-local.cjs"
   },
   "keywords": [],
   "author": "",

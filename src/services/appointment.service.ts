@@ -1,4 +1,5 @@
 import prisma from '../config/prisma';
+import retentionService from './retention.service';
 import barberAvailabilityService from './barber-availability.service';
 import { emitToBarberRoom } from '../socket/socket.server';
 import { AppointmentCreatedData, AppointmentUpdatedData, AppointmentCancelledData, AppointmentPaymentVerifiedData } from '../socket/socket.types';
@@ -166,6 +167,7 @@ export class AppointmentService {
     paymentMethod: string;
     paymentProof?: string;
     notes?: string;
+    referenceImageUrl?: string;
     clientCurrentTime?: string | null;
     clientName?: string;
     clientPhone?: string;
@@ -236,6 +238,7 @@ export class AppointmentService {
           paymentProof: data.paymentProof || null,
           paymentStatus: data.paymentProof ? 'PENDING' : null,
           notes: data.notes || null,
+          referenceImageUrl: data.referenceImageUrl || null,
           status: 'PENDING',
           clientName: data.clientName || null,
           clientPhone: data.clientPhone || null,
@@ -299,6 +302,7 @@ export class AppointmentService {
         paymentStatus: appointment.paymentStatus,
         paymentProof: appointment.paymentProof,
         notes: appointment.notes,
+      referenceImageUrl: appointment.referenceImageUrl,
         createdAt: appointment.createdAt,
         updatedAt: appointment.updatedAt,
       };
@@ -504,6 +508,7 @@ export class AppointmentService {
           paymentStatus: appointment.paymentStatus,
           paymentProof: appointment.paymentProof,
           notes: appointment.notes,
+      referenceImageUrl: appointment.referenceImageUrl,
           createdAt: appointment.createdAt,
           updatedAt: appointment.updatedAt,
           promotion: activePromotion ? {
@@ -584,7 +589,10 @@ export class AppointmentService {
       },
     });
 
+    const shopTimezone = await countryConfigService.getTimezone(barber.country);
     return {
+      dateYmd: appointmentStorageYmd(appointment.date),
+      barberTimezone: shopTimezone,
       id: appointment.id,
       userId: appointment.userId,
       barberId: appointment.barberId,
@@ -609,6 +617,8 @@ export class AppointmentService {
         latitude: barber.latitude,
         longitude: barber.longitude,
         phone: barberUser?.phone || null,
+        country: barber.country,
+        timezone: shopTimezone,
       },
       service: appointment.service ? {
         id: appointment.service.id,
@@ -624,6 +634,7 @@ export class AppointmentService {
       paymentStatus: appointment.paymentStatus,
       paymentProof: appointment.paymentProof,
       notes: appointment.notes,
+      referenceImageUrl: appointment.referenceImageUrl,
       createdAt: appointment.createdAt,
       updatedAt: appointment.updatedAt,
       clientName: appointment.clientName,
@@ -745,6 +756,7 @@ export class AppointmentService {
           paymentStatus: appointment.paymentStatus,
           paymentProof: appointment.paymentProof,
           notes: appointment.notes,
+      referenceImageUrl: appointment.referenceImageUrl,
           createdAt: appointment.createdAt,
           updatedAt: appointment.updatedAt,
           clientName: appointment.clientName,
@@ -872,6 +884,7 @@ export class AppointmentService {
       paymentStatus: appointment.paymentStatus,
       paymentProof: appointment.paymentProof,
       notes: appointment.notes,
+      referenceImageUrl: appointment.referenceImageUrl,
       createdAt: appointment.createdAt,
       updatedAt: appointment.updatedAt,
       clientName: appointment.clientName,
@@ -1070,6 +1083,7 @@ export class AppointmentService {
       paymentStatus: appointment.paymentStatus,
       paymentProof: appointment.paymentProof,
       notes: appointment.notes,
+      referenceImageUrl: appointment.referenceImageUrl,
       createdAt: appointment.createdAt,
       updatedAt: appointment.updatedAt,
     };
@@ -1159,6 +1173,9 @@ export class AppointmentService {
       }
     });
 
+    if (data.status === 'COMPLETED' && oldAppointment?.status !== 'COMPLETED' && appointment.userId) {
+      await retentionService.scheduleNextCut(appointment.userId, appointment.barberId);
+    }
     return appointmentData;
   }
 
