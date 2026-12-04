@@ -631,3 +631,12 @@ model AppointmentReschedule {
   @@index([appointmentId])
   @@map("appointment_reschedules")
 }
+
+model PilotRevision {
+  version   Int      @id
+  policy    Json
+  actorId   String
+  createdAt DateTime @default(now())
+
+  @@map("pilot_revisions")
+}
