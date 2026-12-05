@@ -265,6 +265,9 @@ model Appointment {
   paymentProof  String?  // URL del comprobante de pago
   agreedPrice    Float?
   agreedCurrency String?
+  requiredAmount Float?
+  balanceDue     Float?
+  holdUntil      DateTime?
   chatRequestId  String?  @unique
   notes         String?
   referenceImageUrl String?
@@ -666,6 +669,9 @@ model AssistantSetting {
   whatsappConnectorId  String?
   whatsappName         String?
   whatsappPreview      Boolean  @default(false)
+  collectionMode       String   @default("none")
+  depositPercent       Int?
+  holdMinutes          Int      @default(15)
   updatedAt            DateTime @updatedAt
 
   @@map("assistant_settings")

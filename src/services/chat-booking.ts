@@ -7,6 +7,7 @@ import { barberIdFromRef } from './assistant-activation';
 import { assistantView, isActive } from './assistant-access';
 import { guestContact } from '../utils/guest-contact';
 import { isUniqueConstraint } from '../utils/prisma-error';
+import { collectionOf, quoteCollection } from './booking-terms';
 import { appointmentStorageYmd, endOfUtcDay, parseYmdAsUtcDate, startOfUtcDay } from '../utils/timezone';
 
 export class ChatBookingError extends Error {
@@ -101,6 +102,9 @@ function present(appointment: {
   paymentStatus: string | null;
   agreedPrice: number | null;
   agreedCurrency: string | null;
+  requiredAmount: number | null;
+  balanceDue: number | null;
+  holdUntil: Date | null;
   service: { id: string; name: string; price: number } | null;
 }, replayed: boolean) {
   return {
@@ -112,6 +116,9 @@ function present(appointment: {
     clientName: appointment.clientName,
     clientPhone: appointment.clientPhone,
     paymentStatus: appointment.paymentStatus,
+    requiredAmount: appointment.requiredAmount,
+    balanceDue: appointment.balanceDue,
+    holdUntil: appointment.holdUntil?.toISOString() ?? null,
     service: appointment.service
       ? {
           id: appointment.service.id,
@@ -183,6 +190,11 @@ export async function createChatBooking(input: {
   const barber = await openBarber(input.externalRef);
   const service = await db.service.findFirst({ where: { id: serviceId, barberId: barber.id } });
   if (!service) throw new ChatBookingError(404, 'Ese servicio no está disponible.');
+  const setting = await db.assistantSetting.findUnique({ where: { barberId: barber.id } });
+  const terms = collectionOf(setting);
+  const quoted = quoteCollection(service.price, terms.mode, terms.percent);
+  if (!quoted.ok) throw new ChatBookingError(409, quoted.message);
+  const holdUntil = quoted.holds ? new Date(Date.now() + terms.holdMinutes * 60_000) : null;
   const requested: Requested = {
     requestId,
     barberId: barber.id,
@@ -220,12 +232,15 @@ export async function createChatBooking(input: {
           serviceId: service.id,
           date: startOfUtcDay(date),
           time,
-          status: 'CONFIRMED',
-          paymentStatus: 'NOT_REQUIRED',
+          status: quoted.holds ? 'PENDING' : 'CONFIRMED',
+          paymentStatus: quoted.holds ? 'PENDING' : 'NOT_REQUIRED',
           clientName: contact.name,
           clientPhone: contact.phone,
           agreedPrice: service.price,
           agreedCurrency: barber.priceCurrencyCode,
+          requiredAmount: quoted.holds ? quoted.required : null,
+          balanceDue: quoted.holds ? service.price : null,
+          holdUntil,
           chatRequestId: requestId,
         },
         include: { service: true },

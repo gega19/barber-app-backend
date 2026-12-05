@@ -7,5 +7,6 @@ router.get('/whatsapp/return', assistant.completeWhatsapp);
 router.use(authenticate);
 router.get('/', assistant.getAssistant);
 router.put('/features/:key', assistant.setFeature);
+router.put('/collection', assistant.setCollection);
 router.post('/whatsapp', assistant.beginWhatsapp);
 export default router;

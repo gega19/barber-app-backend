@@ -7,7 +7,13 @@ export async function receive(req: Request, res: Response) {
   try {
     const payment = await recordPayment(req.body ?? {});
     const status = payment.replayed ? 200 : payment.outcome === 'applied' ? 201 : 202;
-    res.status(status).json(payment);
+    res.status(status).json({
+      reference: payment.reference,
+      outcome: payment.outcome,
+      reason: payment.reason,
+      replayed: payment.replayed,
+      appointmentId: payment.appointmentId,
+    });
   } catch (error) {
     if (error instanceof PaymentSettlementError) {
       res.status(error.status).json({ message: error.message });

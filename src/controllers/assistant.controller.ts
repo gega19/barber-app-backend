@@ -10,7 +10,8 @@ import {
   externalRef,
   nextChoices,
 } from '../services/assistant-activation';
-import { Feature, features, initialPolicy, policySchema } from '../services/pilot-policy';
+import { Feature, decision, features, initialPolicy, policySchema } from '../services/pilot-policy';
+import { acceptCollection, collectionOf } from '../services/booking-terms';
 import { confirmWhatsapp, startWhatsapp } from '../services/pulbot-whatsapp';
 
 const previewConnector = 'local-dev';
@@ -24,6 +25,13 @@ async function settingFor(barberId: string) {
   return db.assistantSetting.findUnique({ where: { barberId } });
 }
 
+function assistantResponse(current: Awaited<ReturnType<typeof policy>>, barberId: string, setting: Awaited<ReturnType<typeof settingFor>>) {
+  return {
+    ...activationView(current, barberId, choicesOf(setting), channelOf(setting), current.supportEmail),
+    collection: collectionOf(setting),
+  };
+}
+
 export async function getAssistant(req: Request, res: Response) {
   const barber = await barberForUser(req.user!.userId);
   if (!barber) {
@@ -31,7 +39,7 @@ export async function getAssistant(req: Request, res: Response) {
     return;
   }
   const [current, setting] = await Promise.all([policy(), settingFor(barber.id)]);
-  res.json(activationView(current, barber.id, choicesOf(setting), channelOf(setting), current.supportEmail));
+  res.json(assistantResponse(current, barber.id, setting));
 }
 
 export async function setFeature(req: Request, res: Response) {
@@ -57,7 +65,40 @@ export async function setFeature(req: Request, res: Response) {
     create: { barberId: barber.id, ...result.choices },
     update: result.choices,
   });
-  res.json(activationView(current, barber.id, choicesOf(saved), channelOf(saved), current.supportEmail));
+  res.json(assistantResponse(current, barber.id, saved));
+}
+
+export async function setCollection(req: Request, res: Response) {
+  const accepted = acceptCollection(req.body ?? {});
+  if (!accepted.ok) {
+    res.status(accepted.status).json({ message: accepted.message });
+    return;
+  }
+  const barber = await barberForUser(req.user!.userId);
+  if (!barber) {
+    res.sendStatus(403);
+    return;
+  }
+  const current = await policy();
+  if (!decision(current, 'bookings', barber.id).allowed) {
+    res.status(403).json({ message: 'Las reservas por chat no están habilitadas en tu cuenta.' });
+    return;
+  }
+  const saved = await db.assistantSetting.upsert({
+    where: { barberId: barber.id },
+    create: {
+      barberId: barber.id,
+      collectionMode: accepted.mode,
+      depositPercent: accepted.percent,
+      holdMinutes: accepted.holdMinutes,
+    },
+    update: {
+      collectionMode: accepted.mode,
+      depositPercent: accepted.percent,
+      holdMinutes: accepted.holdMinutes,
+    },
+  });
+  res.json(assistantResponse(current, barber.id, saved));
 }
 
 export async function beginWhatsapp(req: Request, res: Response) {

@@ -38,6 +38,7 @@ import barberDashboardRoutes from './routes/barber-dashboard.routes';
 import countryRoutes from './routes/country.routes';
 import barberPaymentOptionRoutes from './routes/barber-payment-option.routes';
 import reminderScheduler from './services/reminder.scheduler';
+import { startHoldRelease } from './services/hold-release';
 import path from 'path';
 import express from 'express';
 import http from 'http';
@@ -165,6 +166,7 @@ const startServer = async () => {
 
     // Initializamos el scheduler de recordatorios
     reminderScheduler.start();
+    startHoldRelease();
 
     // Start listening
     // In production (Render), listen on 0.0.0.0 to accept external connections

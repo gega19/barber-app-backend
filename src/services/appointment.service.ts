@@ -201,6 +201,7 @@ export class AppointmentService {
       time: appointment.time,
       status: appointment.status,
       paymentStatus: appointment.paymentStatus,
+      balanceDue: appointment.balanceDue,
     }));
   }
 
@@ -682,6 +683,7 @@ export class AppointmentService {
       paymentMethod: appointment.paymentMethod,
       paymentMethodName: paymentMethodName,
       paymentStatus: appointment.paymentStatus,
+      balanceDue: appointment.balanceDue,
       paymentProof: appointment.paymentProof,
       notes: appointment.notes,
       referenceImageUrl: appointment.referenceImageUrl,
@@ -936,6 +938,7 @@ export class AppointmentService {
       paymentMethod: appointment.paymentMethod,
       paymentMethodName: paymentMethodName,
       paymentStatus: appointment.paymentStatus,
+      balanceDue: appointment.balanceDue,
       paymentProof: appointment.paymentProof,
       notes: appointment.notes,
       referenceImageUrl: appointment.referenceImageUrl,
@@ -1071,6 +1074,7 @@ export class AppointmentService {
       paymentMethod: appointment.paymentMethod,
       paymentMethodName: paymentMethodName,
       paymentStatus: appointment.paymentStatus,
+      balanceDue: appointment.balanceDue,
       paymentProof: appointment.paymentProof,
       notes: appointment.notes,
       referenceImageUrl: appointment.referenceImageUrl,
