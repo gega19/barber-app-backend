@@ -215,7 +215,7 @@ export async function completeWhatsapp(req: Request, res: Response) {
     try {
       await activateBookingFlow(connectorId);
     } catch {
-      // El WhatsApp ya quedó guardado. Activar el flujo no debe deshacer la conexión.
+      // Keep the saved WhatsApp connection if activating the booking flow fails.
     }
   }
   finish(req, res, true);
