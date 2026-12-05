@@ -16,6 +16,7 @@ import barberMediaRoutes from './routes/barber-media.routes';
 import barberCourseRoutes from './routes/barber-course.routes';
 import uploadRoutes from './routes/upload.routes';
 import appointmentRoutes from './routes/appointment.routes';
+import retentionRoutes from './routes/retention.routes';
 import promotionRoutes from './routes/promotion.routes';
 import reviewRoutes from './routes/review.routes';
 import paymentMethodRoutes from './routes/payment-method.routes';
@@ -25,6 +26,9 @@ import analyticsRoutes from './routes/analytics.routes';
 import userRoutes from './routes/user.routes';
 import fcmTokenRoutes from './routes/fcm-token.routes';
 import campaignRoutes from './routes/campaign.routes';
+import pilotRoutes from './routes/pilot.routes';
+import assistantRoutes from './routes/assistant.routes';
+import pulbotBookingRoutes from './routes/pulbot-booking.routes';
 import appVersionRoutes from './routes/app-version.routes';
 import legalDocumentRoutes from './routes/legal-document.routes';
 import myWorkplaceRoutes from './routes/my-workplace.routes';
@@ -34,6 +38,7 @@ import barberDashboardRoutes from './routes/barber-dashboard.routes';
 import countryRoutes from './routes/country.routes';
 import barberPaymentOptionRoutes from './routes/barber-payment-option.routes';
 import reminderScheduler from './services/reminder.scheduler';
+import { startHoldRelease } from './services/hold-release';
 import path from 'path';
 import express from 'express';
 import http from 'http';
@@ -66,6 +71,7 @@ app.use('/api/barber-media', barberMediaRoutes);
 app.use('/api/barber-courses', barberCourseRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/appointments', appointmentRoutes);
+app.use('/api/retention', retentionRoutes);
 app.use('/api/promotions', promotionRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/payment-methods', paymentMethodRoutes);
@@ -84,6 +90,9 @@ app.use('/api/countries', countryRoutes);
 app.use('/api/barber-payment-options', barberPaymentOptionRoutes);
 
 // Rutas de app version (públicas y admin)
+app.use('/api/pilot', pilotRoutes);
+app.use('/api/assistant', assistantRoutes);
+app.use('/api/integrations/pulbot', pulbotBookingRoutes);
 app.use('/api/app', appVersionRoutes);
 app.use('/api/admin/app', appVersionRoutes);
 
@@ -157,10 +166,11 @@ const startServer = async () => {
 
     // Initializamos el scheduler de recordatorios
     reminderScheduler.start();
+    startHoldRelease();
 
     // Start listening
     // In production (Render), listen on 0.0.0.0 to accept external connections
-    const host = '0.0.0.0';
+    const host = process.env.HOST || '0.0.0.0';
     httpServer.listen(config.port, host, () => {
       console.log(`
 ╔═══════════════════════════════════════════════════════════════╗

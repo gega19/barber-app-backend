@@ -1,0 +1,6 @@
+CREATE TABLE "pilot_revisions" (
+  "version" INTEGER PRIMARY KEY,
+  "policy" JSONB NOT NULL,
+  "actorId" TEXT NOT NULL,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

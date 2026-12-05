@@ -1,5 +1,6 @@
 import { PrismaClient, UserRole } from '@prisma/client';
 import bcrypt from 'bcrypt';
+import { seedDevPayments } from '../scripts/seed-dev-payments';
 
 const prisma = new PrismaClient();
 
@@ -21,12 +22,37 @@ const serviceTypes = [
     { name: 'Perfilado Cejas', price: 5.0, duration: '15 mins' },
 ];
 
-const workplaceNames = [
-    'Barbería Central',
-    'The Gentleman Club',
-    'Urban Style Barbers',
-    'Vintage Cuts',
-    'Elite Grooming Lounge'
+const workplacesSeed = [
+    {
+        name: 'Barbería Central',
+        address: 'Bulevar de Sabana Grande, Caracas',
+        latitude: 10.4928,
+        longitude: -66.8775,
+    },
+    {
+        name: 'The Gentleman Club',
+        address: 'Calle Madrid, Las Mercedes, Caracas',
+        latitude: 10.4802,
+        longitude: -66.8589,
+    },
+    {
+        name: 'Urban Style Barbers',
+        address: 'Centro San Ignacio, Chacao, Caracas',
+        latitude: 10.4855,
+        longitude: -66.8534,
+    },
+    {
+        name: 'Vintage Cuts',
+        address: 'Av. Francisco de Miranda, Altamira, Caracas',
+        latitude: 10.4960,
+        longitude: -66.8486,
+    },
+    {
+        name: 'Elite Grooming Lounge',
+        address: 'Av. Andrés Bello, Los Palos Grandes, Caracas',
+        latitude: 10.4998,
+        longitude: -66.8450,
+    },
 ];
 
 const firstNames = ['Carlos', 'Miguel', 'Ana', 'Jose', 'David', 'Luis', 'Sofia', 'Maria', 'Pedro', 'Juan', 'Andres', 'Fernando', 'Laura', 'Diana', 'Roberto'];
@@ -58,28 +84,35 @@ async function main() {
             specialties.push(s);
         }
 
-        // 2. Workplaces (5)
+        // 2. Workplaces (5) en puntos reales de Caracas
         console.log('🌱 Seeding 5 Workplaces...');
         const workplaces = [];
-        for (let i = 0; i < 5; i++) {
-            const name = i < workplaceNames.length ? workplaceNames[i] : `Barber Shop ${i + 1}`;
+        for (let i = 0; i < workplacesSeed.length; i++) {
+            const place = workplacesSeed[i];
             const wp = await prisma.workplace.upsert({
-                where: { name },
-                update: {},
-                create: {
-                    name,
-                    address: `Calle ${i + 1} con Av. Principal, Local ${i + 10}`,
+                where: { name: place.name },
+                update: {
+                    address: place.address,
                     city: 'Caracas',
-                    description: `La mejor experiencia en ${name}. Calidad y servicio garantizado.`,
+                    country: 'VE',
+                    latitude: place.latitude,
+                    longitude: place.longitude,
+                },
+                create: {
+                    name: place.name,
+                    address: place.address,
+                    city: 'Caracas',
+                    country: 'VE',
+                    description: `La mejor experiencia en ${place.name}. Calidad y servicio garantizado.`,
                     rating: 4.0 + (Math.random() * 1.0), // 4.0 to 5.0
                     reviews: Math.floor(Math.random() * 200) + 50,
                     image: `https://images.unsplash.com/photo-1585747860715-2ba37e788b70?auto=format&fit=crop&q=80&w=1000&random=${i}`,
-                    latitude: 10.4806 + (Math.random() * 0.05 - 0.025), // Random variation around Caracas
-                    longitude: -66.9036 + (Math.random() * 0.05 - 0.025),
+                    latitude: place.latitude,
+                    longitude: place.longitude,
                 }
             });
             workplaces.push(wp);
-            console.log(`   🏢 Workplace created: ${name}`);
+            console.log(`   🏢 Workplace created: ${place.name}`);
         }
 
         // 3. Barbers (15)
@@ -107,14 +140,23 @@ async function main() {
             // Create/Update Barber Profile
             await prisma.barber.upsert({
                 where: { email },
-                update: { workplaceId: workplace.id },
+                update: {
+                    workplaceId: workplace.id,
+                    location: 'Caracas',
+                    country: 'VE',
+                    latitude: workplace.latitude,
+                    longitude: workplace.longitude,
+                },
                 create: {
                     name,
                     email,
                     specialty: specialty.name,
                     specialtyId: specialty.id,
                     experienceYears: Math.floor(Math.random() * 15) + 1,
-                    location: workplace.city || 'Caracas',
+                    location: 'Caracas',
+                    country: 'VE',
+                    latitude: workplace.latitude,
+                    longitude: workplace.longitude,
                     image: `https://i.pravatar.cc/300?u=${email}`, // Placeholder avatar
                     rating: 3.5 + (Math.random() * 1.5), // 3.5 to 5.0
                     reviews: Math.floor(Math.random() * 100),
@@ -142,6 +184,8 @@ async function main() {
             });
             console.log(`   ✂️ Barber created: ${name} @ ${workplace.name}`);
         }
+
+        await seedDevPayments(prisma);
 
         // 4. Clients (20)
         console.log('🌱 Seeding 20 Clients...');

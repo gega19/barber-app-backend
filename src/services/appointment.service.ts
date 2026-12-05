@@ -1,4 +1,5 @@
 import prisma from '../config/prisma';
+import retentionService from './retention.service';
 import barberAvailabilityService from './barber-availability.service';
 import { emitToBarberRoom } from '../socket/socket.server';
 import { AppointmentCreatedData, AppointmentUpdatedData, AppointmentCancelledData, AppointmentPaymentVerifiedData } from '../socket/socket.types';
@@ -10,6 +11,56 @@ import {
   resolvePaymentMethodDisplay,
   validatePaymentSelectionForBarber,
 } from '../utils/appointment-payment';
+import { statusAfterPayment } from './payment-settlement';
+
+function frozenServicePrice(agreedPrice: number | null, currentPrice: number) {
+  return agreedPrice ?? currentPrice;
+}
+
+function publishPaymentChange(appointment: any, appointmentData: object, verified: boolean) {
+  const barber = appointment.barber;
+  if (appointment.barberId) {
+    try {
+      emitToBarberRoom(appointment.barberId, 'appointment:payment-verified', appointmentData as AppointmentPaymentVerifiedData);
+    } catch (error) {
+      console.error('Error emitting appointment:payment-verified event:', error);
+    }
+  }
+  setImmediate(async () => {
+    try {
+      const dateTimeStr = formatDateTimeInSpanish(appointment.date, appointment.time);
+      const barberUser = await prisma.user.findUnique({
+        where: { email: barber.email },
+        select: { id: true },
+      });
+      if (verified) {
+        if (appointment.userId) {
+          await notificationService.sendNotificationToUser(appointment.userId, {
+            title: 'Pago Verificado ✅',
+            body: `Tu pago ha sido verificado. Tu cita con ${barber.name} está confirmada para el ${dateTimeStr}`,
+            data: { type: 'payment_verified', appointmentId: appointment.id, userId: appointment.userId },
+          });
+        }
+        if (barberUser) {
+          const clientName = appointment.user?.name || appointment.clientName || 'Un cliente';
+          await notificationService.sendNotificationToUser(barberUser.id, {
+            title: 'Pago Recibido 💰',
+            body: `Se ha verificado el pago de ${clientName}`,
+            data: { type: 'payment_verified', appointmentId: appointment.id, barberId: appointment.barberId },
+          });
+        }
+      } else if (appointment.userId) {
+        await notificationService.sendNotificationToUser(appointment.userId, {
+          title: 'Pago Rechazado ❌',
+          body: 'Tu comprobante de pago no pudo ser verificado. Por favor contacta al soporte o intenta nuevamente.',
+          data: { type: 'payment_rejected', appointmentId: appointment.id, userId: appointment.userId },
+        });
+      }
+    } catch (error) {
+      console.error('Error sending payment notification:', error);
+    }
+  });
+}
 
 export class AppointmentService {
   async getAppointmentsByUserId(userId: string) {
@@ -75,7 +126,7 @@ export class AppointmentService {
             id: appointment.service.id,
             name: appointment.service.name,
             description: appointment.service.description,
-            price: appointment.service.price,
+            price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
           } : null,
           serviceId: appointment.serviceId,
           date: appointment.date,
@@ -143,13 +194,14 @@ export class AppointmentService {
         id: appointment.service.id,
         name: appointment.service.name,
         description: appointment.service.description,
-        price: appointment.service.price,
+        price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
       } : null,
       serviceId: appointment.serviceId,
       date: appointment.date,
       time: appointment.time,
       status: appointment.status,
       paymentStatus: appointment.paymentStatus,
+      balanceDue: appointment.balanceDue,
     }));
   }
 
@@ -166,6 +218,7 @@ export class AppointmentService {
     paymentMethod: string;
     paymentProof?: string;
     notes?: string;
+    referenceImageUrl?: string;
     clientCurrentTime?: string | null;
     clientName?: string;
     clientPhone?: string;
@@ -182,6 +235,13 @@ export class AppointmentService {
 
     // Usar transacción para prevenir race conditions
     return await prisma.$transaction(async (tx: any) => {
+      if (data.serviceId) {
+        const service = await tx.service.findFirst({
+          where: { id: data.serviceId, barberId: data.barberId },
+          select: { id: true },
+        });
+        if (!service) throw new Error('Servicio no disponible para este barbero');
+      }
       // 1. Verificar que el slot esté disponible
       const availableSlots = await barberAvailabilityService.getAvailableSlots(
         data.barberId,
@@ -229,6 +289,7 @@ export class AppointmentService {
           paymentProof: data.paymentProof || null,
           paymentStatus: data.paymentProof ? 'PENDING' : null,
           notes: data.notes || null,
+          referenceImageUrl: data.referenceImageUrl || null,
           status: 'PENDING',
           clientName: data.clientName || null,
           clientPhone: data.clientPhone || null,
@@ -281,7 +342,7 @@ export class AppointmentService {
         service: appointment.service ? {
           id: appointment.service.id,
           name: appointment.service.name,
-          price: appointment.service.price,
+          price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
           description: appointment.service.description,
         } : null,
         date: appointment.date,
@@ -292,6 +353,7 @@ export class AppointmentService {
         paymentStatus: appointment.paymentStatus,
         paymentProof: appointment.paymentProof,
         notes: appointment.notes,
+      referenceImageUrl: appointment.referenceImageUrl,
         createdAt: appointment.createdAt,
         updatedAt: appointment.updatedAt,
       };
@@ -486,7 +548,7 @@ export class AppointmentService {
           service: appointment.service ? {
             id: appointment.service.id,
             name: appointment.service.name,
-            price: appointment.service.price,
+            price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
             description: appointment.service.description,
           } : null,
           date: appointment.date,
@@ -497,6 +559,7 @@ export class AppointmentService {
           paymentStatus: appointment.paymentStatus,
           paymentProof: appointment.paymentProof,
           notes: appointment.notes,
+      referenceImageUrl: appointment.referenceImageUrl,
           createdAt: appointment.createdAt,
           updatedAt: appointment.updatedAt,
           promotion: activePromotion ? {
@@ -577,7 +640,10 @@ export class AppointmentService {
       },
     });
 
+    const shopTimezone = await countryConfigService.getTimezone(barber.country);
     return {
+      dateYmd: appointmentStorageYmd(appointment.date),
+      barberTimezone: shopTimezone,
       id: appointment.id,
       userId: appointment.userId,
       barberId: appointment.barberId,
@@ -602,11 +668,13 @@ export class AppointmentService {
         latitude: barber.latitude,
         longitude: barber.longitude,
         phone: barberUser?.phone || null,
+        country: barber.country,
+        timezone: shopTimezone,
       },
       service: appointment.service ? {
         id: appointment.service.id,
         name: appointment.service.name,
-        price: appointment.service.price,
+        price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
         description: appointment.service.description,
       } : null,
       date: appointment.date,
@@ -615,8 +683,10 @@ export class AppointmentService {
       paymentMethod: appointment.paymentMethod,
       paymentMethodName: paymentMethodName,
       paymentStatus: appointment.paymentStatus,
+      balanceDue: appointment.balanceDue,
       paymentProof: appointment.paymentProof,
       notes: appointment.notes,
+      referenceImageUrl: appointment.referenceImageUrl,
       createdAt: appointment.createdAt,
       updatedAt: appointment.updatedAt,
       clientName: appointment.clientName,
@@ -729,7 +799,9 @@ export class AppointmentService {
             name: appointment.barber.name,
             email: appointment.barber.email,
           } : null,
-          service: appointment.service,
+          service: appointment.service
+            ? { ...appointment.service, price: frozenServicePrice(appointment.agreedPrice, appointment.service.price) }
+            : null,
           date: appointment.date,
           time: appointment.time,
           status: appointment.status,
@@ -738,6 +810,7 @@ export class AppointmentService {
           paymentStatus: appointment.paymentStatus,
           paymentProof: appointment.paymentProof,
           notes: appointment.notes,
+      referenceImageUrl: appointment.referenceImageUrl,
           createdAt: appointment.createdAt,
           updatedAt: appointment.updatedAt,
           clientName: appointment.clientName,
@@ -769,11 +842,13 @@ export class AppointmentService {
    * Verifica o rechaza un pago (para admin)
    */
   async verifyPayment(id: string, verified: boolean) {
+    const current = await prisma.appointment.findUnique({ where: { id }, select: { status: true } });
+    if (!current) throw new Error('Cita no encontrada');
     const appointment = await prisma.appointment.update({
       where: { id },
       data: {
         paymentStatus: verified ? 'VERIFIED' : 'REJECTED',
-        status: verified ? 'CONFIRMED' : 'PENDING',
+        status: statusAfterPayment(current.status, verified),
       },
       include: {
         user: {
@@ -854,7 +929,7 @@ export class AppointmentService {
       service: appointment.service ? {
         id: appointment.service.id,
         name: appointment.service.name,
-        price: appointment.service.price,
+        price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
         description: appointment.service.description,
       } : null,
       date: appointment.date,
@@ -863,8 +938,10 @@ export class AppointmentService {
       paymentMethod: appointment.paymentMethod,
       paymentMethodName: paymentMethodName,
       paymentStatus: appointment.paymentStatus,
+      balanceDue: appointment.balanceDue,
       paymentProof: appointment.paymentProof,
       notes: appointment.notes,
+      referenceImageUrl: appointment.referenceImageUrl,
       createdAt: appointment.createdAt,
       updatedAt: appointment.updatedAt,
       clientName: appointment.clientName,
@@ -879,71 +956,7 @@ export class AppointmentService {
       } : null,
     };
 
-    // Emitir evento de pago verificado
-    if (appointment.barberId) {
-      try {
-        emitToBarberRoom(
-          appointment.barberId,
-          'appointment:payment-verified',
-          appointmentData as AppointmentPaymentVerifiedData
-        );
-      } catch (error) {
-        console.error('Error emitting appointment:payment-verified event:', error);
-      }
-    }
-
-    // Enviar notificaciones push
-    setImmediate(async () => {
-      try {
-        const dateTimeStr = formatDateTimeInSpanish(appointment.date, appointment.time);
-        const barberUser = await prisma.user.findUnique({
-          where: { email: barber.email },
-          select: { id: true },
-        });
-
-        if (verified) {
-          // Pago verificado - notificar a cliente (SI EXISTE) y barbero
-          if (appointment.userId) {
-            await notificationService.sendNotificationToUser(appointment.userId, {
-              title: 'Pago Verificado ✅',
-              body: `Tu pago ha sido verificado. Tu cita con ${barber.name} está confirmada para el ${dateTimeStr}`,
-              data: {
-                type: 'payment_verified',
-                appointmentId: appointment.id,
-                userId: appointment.userId,
-              },
-            });
-          }
-
-          if (barberUser) {
-            const clientName = appointment.user?.name || appointment.clientName || 'Un cliente';
-            await notificationService.sendNotificationToUser(barberUser.id, {
-              title: 'Pago Recibido 💰',
-              body: `Se ha verificado el pago de ${clientName}`,
-              data: {
-                type: 'payment_verified',
-                appointmentId: appointment.id,
-                barberId: appointment.barberId,
-              },
-            });
-          }
-        } else if (appointment.userId) {
-          // Pago rechazado - notificar solo al cliente (SI EXISTE)
-          await notificationService.sendNotificationToUser(appointment.userId, {
-            title: 'Pago Rechazado ❌',
-            body: `Tu comprobante de pago no pudo ser verificado. Por favor contacta al soporte o intenta nuevamente.`,
-            data: {
-              type: 'payment_rejected',
-              appointmentId: appointment.id,
-              userId: appointment.userId,
-            },
-          });
-        }
-      } catch (error) {
-        console.error('Error sending payment notification:', error);
-      }
-    });
-
+    publishPaymentChange(appointment, appointmentData, verified);
     return appointmentData;
   }
 
@@ -1052,7 +1065,7 @@ export class AppointmentService {
       service: appointment.service ? {
         id: appointment.service.id,
         name: appointment.service.name,
-        price: appointment.service.price,
+        price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
         description: appointment.service.description,
       } : null,
       date: appointment.date,
@@ -1061,8 +1074,10 @@ export class AppointmentService {
       paymentMethod: appointment.paymentMethod,
       paymentMethodName: paymentMethodName,
       paymentStatus: appointment.paymentStatus,
+      balanceDue: appointment.balanceDue,
       paymentProof: appointment.paymentProof,
       notes: appointment.notes,
+      referenceImageUrl: appointment.referenceImageUrl,
       createdAt: appointment.createdAt,
       updatedAt: appointment.updatedAt,
     };
@@ -1152,6 +1167,9 @@ export class AppointmentService {
       }
     });
 
+    if (data.status === 'COMPLETED' && oldAppointment?.status !== 'COMPLETED' && appointment.userId) {
+      await retentionService.scheduleNextCut(appointment.userId, appointment.barberId);
+    }
     return appointmentData;
   }
 

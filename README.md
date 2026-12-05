@@ -178,3 +178,29 @@ npm run prisma:migrate
 - SQLite con Prisma ORM para desarrollo
 - TypeScript estricto
 - Base de datos lista para usar
+
+## Verificación local del recorrido de reservas
+
+Con PostgreSQL local configurado en `.env`, ejecuta `npx prisma migrate deploy` y levanta la API con `npm run dev`. En otra terminal, `npm run test:booking:local` verifica reservas de invitado y usuario, métodos de pago por barbero, servicios, horarios, cancelaciones y concurrencia. El script solo acepta API y base de datos locales; crea sus propios registros temporales y los elimina al terminar.
+
+La migración `20261108143000_release_cancelled_slots` conserva el historial de citas canceladas y protege la unicidad de turnos activos mediante un índice parcial de PostgreSQL. Este índice se mantiene en SQL; usa las migraciones versionadas para desplegarlo.
+
+El dashboard del backoffice consulta `/api/stats/dashboard`. Los importes son estimaciones con los precios actuales de los servicios, separados por moneda; no representan cobros verificados.
+
+## Fase 3: recurrencia y agenda
+
+La migración `20261108170000_retention_and_rescheduling` añade preferencias privadas por cliente/barbero, imagen de referencia de cada visita e historial de reprogramaciones.
+
+- `GET/PUT /api/retention/preferences/:barberId`: preferencias y frecuencia opcional de 7 a 90 días.
+- `GET /api/retention/preferences`: barberos con preferencias o visitas del usuario autenticado; `?search=nombre` permite buscar otros barberos sin acceder a preferencias ajenas.
+- `GET /api/retention/home`: última visita completada y recordatorios vencidos sin una nueva cita futura.
+- `PUT /api/appointments/:id/reschedule`: cliente propietario, barbero propietario o administrador; misma cita y datos de pago, horario futuro disponible, historial y recordatorios de cita reiniciados. Las reservas canceladas, completadas o pasadas no se reprograman.
+- `GET /api/retention/agenda/:barberId?date=YYYY-MM-DD`: agenda y huecos del barbero, con control de propietario o administrador y fechas en la zona de la barbería.
+
+Los recordatorios de próximo corte son voluntarios. Se programan tras una visita completada y se mantienen visibles dentro de la app. El envío push utiliza el Firebase existente, requiere configuración y tokens del dispositivo, y solo marca entregado cuando al menos un token confirma el envío.
+
+Con la API local levantada, `npm run test:retention:local` comprueba propiedad, concurrencia, conservación de la cita original, preferencias privadas y recordatorios.
+
+## Pagos del seed de desarrollo
+
+`npm run seed:dev` incluye la asignación de pagos a sus 15 cuentas `barbero1@barber.com` a `barbero15@barber.com`. Para completar una base existente sin volver a crear perfiles, ejecutar `npm run seed:dev:payments`: añade efectivo, transferencia y, en Venezuela, pago móvil solo a las cuentas de prueba sin opciones previas. Respeta opciones existentes, incluso deshabilitadas, y no duplica al repetirlo. Solo admite una base PostgreSQL local fuera de producción. Las instrucciones de transferencia/pago móvil son de demostración, sin cuentas bancarias inventadas.

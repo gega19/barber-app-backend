@@ -19,6 +19,7 @@
     "seed:payment-methods": "node seed-payment-methods.js",
     "seed:real": "ts-node prisma/seed-real-data.ts",
     "seed:dev": "ts-node prisma/seed-dev.ts",
+    "seed:dev:payments": "ts-node scripts/seed-dev-payments.ts",
     "seed:multicountry": "ts-node prisma/seed-multicountry-barbers.ts",
     "seed:barber-financial": "ts-node prisma/seed-barber-financial-backfill.ts",
     "seed:admin": "ts-node scripts/update-user-roles.ts",
@@ -27,7 +28,11 @@
     "seed:competition-points": "ts-node scripts/seed-competition-points.ts",
     "seed:competition-test": "ts-node scripts/seed-competition-for-test.ts",
     "test:competition": "ts-node scripts/test-competition-flow.ts",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "test:booking:local": "node scripts/test-booking-local.cjs",
+    "dev:admin": "node scripts/ensure-local-admin.cjs",
+    "test:backoffice:local": "node scripts/test-backoffice-local.cjs",
+    "test:retention:local": "node scripts/test-retention-local.cjs"
   },
   "keywords": [],
   "author": "",
@@ -68,7 +73,8 @@
     "socket.io": "^4.7.5",
     "ts-node": "^10.9.2",
     "twilio": "^5.12.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/geoip-lite": "^1.4.4",

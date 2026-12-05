@@ -1,9 +1,12 @@
 import { Request, Response } from 'express';
 import appointmentService from '../services/appointment.service';
+import { listUnmatchedPayments } from '../services/payment-notice';
 import competitionService from '../services/competition.service';
 import prisma from '../config/prisma';
+import { referenceImage, RetentionError } from '../services/retention.service';
 import countryConfigService from '../services/country-config.service';
 import { getTodayYmdInTimezone, parseYmdAsUtcDate, appointmentStorageYmd } from '../utils/timezone';
+import { guestContact } from '../utils/guest-contact';
 
 class AppointmentController {
   async getMyAppointments(req: Request, res: Response): Promise<void> {
@@ -57,7 +60,7 @@ class AppointmentController {
     try {
       const userId = req.user?.userId;
 
-      const { barberId, serviceId, date, time, paymentMethod, paymentProof, notes, currentTime, clientName, clientPhone } = req.body;
+      const { barberId, serviceId, date, time, paymentMethod, paymentProof, notes, currentTime, clientName, clientPhone, referenceImageUrl } = req.body;
 
       // Validaciones
       if (!barberId || !date || !time || !paymentMethod) {
@@ -65,6 +68,16 @@ class AppointmentController {
           success: false,
           message: 'Faltan campos requeridos: barberId, date, time, paymentMethod',
         });
+        return;
+      }
+
+      if (typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+        res.status(400).json({ success: false, message: 'La hora debe tener formato HH:MM' });
+        return;
+      }
+      const guest = (!userId || clientName !== undefined) ? guestContact(clientName, clientPhone) : null;
+      if ((!userId || clientName !== undefined) && !guest) {
+        res.status(400).json({ success: false, message: 'Escribe un nombre y un teléfono válidos para la reserva de invitado' });
         return;
       }
 
@@ -115,7 +128,7 @@ class AppointmentController {
 
       // Determinar si es una cita de invitado (manual) o de usuario registrado
       // Si se proporciona clientName, asumimos que es una cita manual (guest)
-      const appointmentUserId = clientName ? null : userId;
+      const appointmentUserId = guest ? null : userId;
 
       // Crear la cita
       const appointment = await appointmentService.createAppointment({
@@ -126,10 +139,11 @@ class AppointmentController {
         time: time as string,
         paymentMethod: paymentMethod as string,
         paymentProof: paymentProof as string | undefined,
-        notes: notes as string | undefined,
+        notes: typeof notes === 'string' ? notes.trim().slice(0, 1000) : undefined,
+        referenceImageUrl: referenceImage(referenceImageUrl) ?? undefined,
         clientCurrentTime: clientCurrentTime, // Pasar la hora del cliente
-        clientName: clientName as string | undefined,
-        clientPhone: clientPhone as string | undefined,
+        clientName: guest?.name,
+        clientPhone: guest?.phone,
       });
 
       res.status(201).json({
@@ -141,9 +155,13 @@ class AppointmentController {
       const message = error instanceof Error ? error.message : 'Failed to create appointment';
 
       // Manejar errores específicos
-      if (message.includes('no está disponible') || message.includes('ya está reservado')) {
+      if (error instanceof RetentionError) {
+        res.status(error.status).json({ success: false, message: error.message });
+      } else if ((error as { code?: string })?.code === 'P2002') {
+        res.status(409).json({ success: false, message: 'Este horario ya está reservado. Elige otro turno disponible.' });
+      } else if (message.includes('no está disponible') || message.includes('ya está reservado')) {
         res.status(409).json({ success: false, message });
-      } else if (message.includes('no válido')) {
+      } else if (message.includes('no válido') || message.includes('Servicio no disponible')) {
         res.status(400).json({ success: false, message });
       } else {
         res.status(500).json({ success: false, message });
@@ -176,6 +194,14 @@ class AppointmentController {
   async getAppointmentById(req: Request, res: Response): Promise<void> {
     try {
       const { id } = req.params;
+      const [record, actor] = await Promise.all([
+        prisma.appointment.findUnique({ where: { id }, select: { userId: true, barber: { select: { email: true, workplaceId: true } } } }),
+        prisma.user.findUnique({ where: { id: req.user!.userId }, select: { email: true, role: true, workplaceId: true } }),
+      ]);
+      if (!record) { res.status(404).json({ success: false, message: 'Cita no encontrada' }); return; }
+      if (!actor || (record.userId !== req.user!.userId && record.barber.email !== actor.email && actor.role !== 'ADMIN' && !(actor.role === 'BARBERSHOP' && actor.workplaceId && actor.workplaceId === record.barber.workplaceId))) {
+        res.status(403).json({ success: false, message: 'No tienes permiso para consultar esta cita' }); return;
+      }
       const appointment = await appointmentService.getAppointmentById(id);
 
       res.status(200).json({
@@ -467,6 +493,16 @@ class AppointmentController {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to verify payment';
+      res.status(500).json({ success: false, message });
+    }
+  }
+
+  async getPaymentNotices(_req: Request, res: Response): Promise<void> {
+    try {
+      const data = await listUnmatchedPayments();
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No se pudieron consultar los cobros';
       res.status(500).json({ success: false, message });
     }
   }

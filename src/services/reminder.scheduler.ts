@@ -1,4 +1,5 @@
 import cron from 'node-cron';
+import retentionService from './retention.service';
 import prisma from '../config/prisma';
 import notificationService from './notification.service';
 import countryConfigService from './country-config.service';
@@ -10,6 +11,7 @@ export class ReminderScheduler {
     cron.schedule('*/5 * * * *', async () => {
       console.log('[Reminder] Checking upcoming appointments...');
       await this.checkAndSendReminders();
+      await retentionService.sendDueReminders();
     });
   }
 
@@ -26,7 +28,7 @@ export class ReminderScheduler {
 
       const appointments = await prisma.appointment.findMany({
         where: {
-          status: { not: 'CANCELLED' },
+          status: { in: ['PENDING', 'CONFIRMED'] },
           userId: { not: null },
           date: { gte: rangeStart, lte: rangeEnd },
           OR: [

@@ -526,15 +526,33 @@ export class BarberService {
     if (!barbers.length) return barbers;
     const codes = [...new Set(barbers.map((b) => b.priceCurrencyCode).filter(Boolean))] as string[];
     const countries = [...new Set(barbers.map((b) => (b.country ?? 'VE').toUpperCase()))];
-    const [currRows, ccRows] = await Promise.all([
+    const [currRows, ccRows, presentationRows] = await Promise.all([
       codes.length
         ? prisma.supportedCurrency.findMany({ where: { code: { in: codes } } })
         : Promise.resolve([]),
       prisma.countryConfig.findMany({ where: { code: { in: countries } } }),
+      prisma.barber.findMany({
+        where: { id: { in: barbers.map(b => b.id) } },
+        select: {
+          id: true,
+          portfolio: {
+            where: { type: { in: ['IMAGE', 'image'] } },
+            orderBy: { createdAt: 'desc' }, take: 1, select: { url: true },
+          },
+          services: { orderBy: { price: 'asc' }, take: 1, select: { price: true } },
+        },
+      }),
     ]);
     const symByCode = new Map(currRows.map((c) => [c.code, c.symbol]));
     const ccBy = new Map(ccRows.map((c) => [c.code, c]));
-    return barbers.map((b) => {
+    const presentationById = new Map(presentationRows.map(row => [row.id, row]));
+    return barbers.map((record) => {
+      const presentation = presentationById.get(record.id);
+      const b = {
+        ...record,
+        coverImage: presentation?.portfolio[0]?.url ?? null,
+        startingPrice: presentation?.services[0]?.price ?? record.price ?? null,
+      };
       const cc = ccBy.get((b.country ?? 'VE').toUpperCase());
       const persisted = b.priceCurrencyCode as string | null | undefined;
       if (persisted && symByCode.has(persisted)) {
