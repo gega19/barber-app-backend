@@ -27,6 +27,7 @@ import userRoutes from './routes/user.routes';
 import fcmTokenRoutes from './routes/fcm-token.routes';
 import campaignRoutes from './routes/campaign.routes';
 import pilotRoutes from './routes/pilot.routes';
+import assistantRoutes from './routes/assistant.routes';
 import appVersionRoutes from './routes/app-version.routes';
 import legalDocumentRoutes from './routes/legal-document.routes';
 import myWorkplaceRoutes from './routes/my-workplace.routes';
@@ -88,6 +89,7 @@ app.use('/api/barber-payment-options', barberPaymentOptionRoutes);
 
 // Rutas de app version (públicas y admin)
 app.use('/api/pilot', pilotRoutes);
+app.use('/api/assistant', assistantRoutes);
 app.use('/api/app', appVersionRoutes);
 app.use('/api/admin/app', appVersionRoutes);
 

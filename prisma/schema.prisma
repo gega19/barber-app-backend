@@ -640,3 +640,17 @@ model PilotRevision {
 
   @@map("pilot_revisions")
 }
+
+model AssistantSetting {
+  barberId             String   @id
+  bookings             Boolean  @default(false)
+  payments             Boolean  @default(false)
+  reminders            Boolean  @default(false)
+  summaries            Boolean  @default(false)
+  whatsappConnectorId  String?
+  whatsappName         String?
+  whatsappPreview      Boolean  @default(false)
+  updatedAt            DateTime @updatedAt
+
+  @@map("assistant_settings")
+}

@@ -5,7 +5,6 @@ import * as pilot from '../controllers/pilot.controller';
 
 const router = Router();
 router.use(authenticate);
-router.get('/me', pilot.getMyFeatures);
 router.use('/admin', requireRole('ADMIN'));
 router.get('/admin', pilot.getAdmin);
 router.get('/admin/history/:version', pilot.getRevision);

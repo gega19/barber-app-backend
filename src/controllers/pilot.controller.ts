@@ -25,41 +25,6 @@ const barbers = () =>
     select: { id: true, name: true, email: true },
     orderBy: { name: 'asc' },
   });
-export async function getMyFeatures(req: Request, res: Response) {
-  const user = await db.user.findUnique({
-    where: { id: req.user!.userId },
-    select: { email: true },
-  });
-  const barber =
-    user &&
-    (await db.barber.findUnique({
-      where: { email: user.email },
-      select: { id: true },
-    }));
-  if (!barber) {
-    res.sendStatus(403);
-    return;
-  }
-  const { policy } = await current();
-  res.json(
-    features.map((key) => {
-      const access = decision(policy, key, barber.id);
-      const message =
-        'Quiero probar ' +
-        catalog[key] +
-        '. Mi cuenta de barbero es ' +
-        barber.id;
-      const support =
-        !access.allowed && !policy.rules[key].paused && policy.supportEmail
-          ? 'mailto:' +
-            policy.supportEmail +
-            '?subject=' +
-            encodeURIComponent(message)
-          : null;
-      return { key, label: catalog[key], ...access, support };
-    }),
-  );
-}
 export async function getAdmin(_req: Request, res: Response) {
   const [state, accounts, history] = await Promise.all([
     current(),
