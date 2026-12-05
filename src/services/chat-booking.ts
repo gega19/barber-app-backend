@@ -3,14 +3,10 @@ import db from '../config/prisma';
 import { config } from '../config/env';
 import barberAvailabilityService from './barber-availability.service';
 import serviceService from './service.service';
-import {
-  activationView,
-  barberIdFromRef,
-  channelOf,
-  choicesOf,
-} from './assistant-activation';
-import { initialPolicy, policySchema } from './pilot-policy';
+import { barberIdFromRef } from './assistant-activation';
+import { assistantView, isActive } from './assistant-access';
 import { guestContact } from '../utils/guest-contact';
+import { isUniqueConstraint } from '../utils/prisma-error';
 import { appointmentStorageYmd, endOfUtcDay, parseYmdAsUtcDate, startOfUtcDay } from '../utils/timezone';
 
 export class ChatBookingError extends Error {
@@ -88,20 +84,11 @@ async function openBarber(externalRef: string) {
     select: { id: true, priceCurrencyCode: true },
   });
   if (!barber) throw new ChatBookingError(404, 'No encontramos ese barbero.');
-  const [revision, setting] = await Promise.all([
-    db.pilotRevision.findFirst({ orderBy: { version: 'desc' } }),
-    db.assistantSetting.findUnique({ where: { barberId } }),
-  ]);
-  const policy = revision ? policySchema.parse(revision.policy) : initialPolicy();
-  const view = activationView(policy, barberId, choicesOf(setting), channelOf(setting), policy.supportEmail);
-  if (!view.features.some((feature) => feature.key === 'bookings' && feature.active)) {
+  const view = await assistantView(barberId);
+  if (!isActive(view, 'bookings')) {
     throw new ChatBookingError(403, 'Las reservas por chat no están activas para este barbero.');
   }
   return barber;
-}
-
-function isUnique(error: unknown) {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';
 }
 
 function present(appointment: {
@@ -245,7 +232,7 @@ export async function createChatBooking(input: {
       });
       return present(created, false);
     } catch (error) {
-      if (!isUnique(error)) throw error;
+      if (!isUniqueConstraint(error)) throw error;
       const again = await read();
       if (again === 'create' || again === 'conflict') {
         throw new ChatBookingError(409, 'Ese horario ya no está disponible.');

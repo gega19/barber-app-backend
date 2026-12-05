@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import appointmentService from '../services/appointment.service';
+import { listUnmatchedPayments } from '../services/payment-notice';
 import competitionService from '../services/competition.service';
 import prisma from '../config/prisma';
 import { referenceImage, RetentionError } from '../services/retention.service';
@@ -492,6 +493,16 @@ class AppointmentController {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to verify payment';
+      res.status(500).json({ success: false, message });
+    }
+  }
+
+  async getPaymentNotices(_req: Request, res: Response): Promise<void> {
+    try {
+      const data = await listUnmatchedPayments();
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No se pudieron consultar los cobros';
       res.status(500).json({ success: false, message });
     }
   }

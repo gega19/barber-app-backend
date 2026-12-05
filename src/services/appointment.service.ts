@@ -11,9 +11,55 @@ import {
   resolvePaymentMethodDisplay,
   validatePaymentSelectionForBarber,
 } from '../utils/appointment-payment';
+import { statusAfterPayment } from './payment-settlement';
 
 function frozenServicePrice(agreedPrice: number | null, currentPrice: number) {
   return agreedPrice ?? currentPrice;
+}
+
+function publishPaymentChange(appointment: any, appointmentData: object, verified: boolean) {
+  const barber = appointment.barber;
+  if (appointment.barberId) {
+    try {
+      emitToBarberRoom(appointment.barberId, 'appointment:payment-verified', appointmentData as AppointmentPaymentVerifiedData);
+    } catch (error) {
+      console.error('Error emitting appointment:payment-verified event:', error);
+    }
+  }
+  setImmediate(async () => {
+    try {
+      const dateTimeStr = formatDateTimeInSpanish(appointment.date, appointment.time);
+      const barberUser = await prisma.user.findUnique({
+        where: { email: barber.email },
+        select: { id: true },
+      });
+      if (verified) {
+        if (appointment.userId) {
+          await notificationService.sendNotificationToUser(appointment.userId, {
+            title: 'Pago Verificado ✅',
+            body: `Tu pago ha sido verificado. Tu cita con ${barber.name} está confirmada para el ${dateTimeStr}`,
+            data: { type: 'payment_verified', appointmentId: appointment.id, userId: appointment.userId },
+          });
+        }
+        if (barberUser) {
+          const clientName = appointment.user?.name || appointment.clientName || 'Un cliente';
+          await notificationService.sendNotificationToUser(barberUser.id, {
+            title: 'Pago Recibido 💰',
+            body: `Se ha verificado el pago de ${clientName}`,
+            data: { type: 'payment_verified', appointmentId: appointment.id, barberId: appointment.barberId },
+          });
+        }
+      } else if (appointment.userId) {
+        await notificationService.sendNotificationToUser(appointment.userId, {
+          title: 'Pago Rechazado ❌',
+          body: 'Tu comprobante de pago no pudo ser verificado. Por favor contacta al soporte o intenta nuevamente.',
+          data: { type: 'payment_rejected', appointmentId: appointment.id, userId: appointment.userId },
+        });
+      }
+    } catch (error) {
+      console.error('Error sending payment notification:', error);
+    }
+  });
 }
 
 export class AppointmentService {
@@ -794,11 +840,13 @@ export class AppointmentService {
    * Verifica o rechaza un pago (para admin)
    */
   async verifyPayment(id: string, verified: boolean) {
+    const current = await prisma.appointment.findUnique({ where: { id }, select: { status: true } });
+    if (!current) throw new Error('Cita no encontrada');
     const appointment = await prisma.appointment.update({
       where: { id },
       data: {
         paymentStatus: verified ? 'VERIFIED' : 'REJECTED',
-        status: verified ? 'CONFIRMED' : 'PENDING',
+        status: statusAfterPayment(current.status, verified),
       },
       include: {
         user: {
@@ -905,71 +953,7 @@ export class AppointmentService {
       } : null,
     };
 
-    // Emitir evento de pago verificado
-    if (appointment.barberId) {
-      try {
-        emitToBarberRoom(
-          appointment.barberId,
-          'appointment:payment-verified',
-          appointmentData as AppointmentPaymentVerifiedData
-        );
-      } catch (error) {
-        console.error('Error emitting appointment:payment-verified event:', error);
-      }
-    }
-
-    // Enviar notificaciones push
-    setImmediate(async () => {
-      try {
-        const dateTimeStr = formatDateTimeInSpanish(appointment.date, appointment.time);
-        const barberUser = await prisma.user.findUnique({
-          where: { email: barber.email },
-          select: { id: true },
-        });
-
-        if (verified) {
-          // Pago verificado - notificar a cliente (SI EXISTE) y barbero
-          if (appointment.userId) {
-            await notificationService.sendNotificationToUser(appointment.userId, {
-              title: 'Pago Verificado ✅',
-              body: `Tu pago ha sido verificado. Tu cita con ${barber.name} está confirmada para el ${dateTimeStr}`,
-              data: {
-                type: 'payment_verified',
-                appointmentId: appointment.id,
-                userId: appointment.userId,
-              },
-            });
-          }
-
-          if (barberUser) {
-            const clientName = appointment.user?.name || appointment.clientName || 'Un cliente';
-            await notificationService.sendNotificationToUser(barberUser.id, {
-              title: 'Pago Recibido 💰',
-              body: `Se ha verificado el pago de ${clientName}`,
-              data: {
-                type: 'payment_verified',
-                appointmentId: appointment.id,
-                barberId: appointment.barberId,
-              },
-            });
-          }
-        } else if (appointment.userId) {
-          // Pago rechazado - notificar solo al cliente (SI EXISTE)
-          await notificationService.sendNotificationToUser(appointment.userId, {
-            title: 'Pago Rechazado ❌',
-            body: `Tu comprobante de pago no pudo ser verificado. Por favor contacta al soporte o intenta nuevamente.`,
-            data: {
-              type: 'payment_rejected',
-              appointmentId: appointment.id,
-              userId: appointment.userId,
-            },
-          });
-        }
-      } catch (error) {
-        console.error('Error sending payment notification:', error);
-      }
-    });
-
+    publishPaymentChange(appointment, appointmentData, verified);
     return appointmentData;
   }
 

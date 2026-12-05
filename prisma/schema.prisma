@@ -644,6 +644,19 @@ model PilotRevision {
   @@map("pilot_revisions")
 }
 
+model PaymentNotice {
+  reference     String   @id
+  appointmentId String?
+  amount        Float
+  currency      String
+  outcome       String
+  reason        String?
+  createdAt     DateTime @default(now())
+
+  @@index([outcome])
+  @@map("payment_notices")
+}
+
 model AssistantSetting {
   barberId             String   @id
   bookings             Boolean  @default(false)

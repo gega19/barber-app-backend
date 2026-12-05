@@ -10,6 +10,7 @@ const router = Router();
 // Admin routes (MUST be before routes with :id parameter to avoid conflicts)
 router.get('/admin', authenticate, requireRole('ADMIN'), appointmentController.getAllAppointments.bind(appointmentController));
 router.get('/admin/pending-payments', authenticate, requireRole('ADMIN'), appointmentController.getPendingPaymentAppointments.bind(appointmentController));
+router.get('/admin/payment-notices', authenticate, requireRole('ADMIN'), appointmentController.getPaymentNotices.bind(appointmentController));
 router.get('/admin/:id', authenticate, requireRole('ADMIN'), appointmentController.getAppointmentById.bind(appointmentController));
 router.put('/admin/:id', authenticate, requireRole('ADMIN'), appointmentController.updateAppointment.bind(appointmentController));
 router.put('/admin/:id/verify-payment', authenticate, requireRole('ADMIN'), appointmentController.verifyPayment.bind(appointmentController));
