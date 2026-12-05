@@ -12,6 +12,10 @@ import {
   validatePaymentSelectionForBarber,
 } from '../utils/appointment-payment';
 
+function frozenServicePrice(agreedPrice: number | null, currentPrice: number) {
+  return agreedPrice ?? currentPrice;
+}
+
 export class AppointmentService {
   async getAppointmentsByUserId(userId: string) {
     const appointments = await prisma.appointment.findMany({
@@ -76,7 +80,7 @@ export class AppointmentService {
             id: appointment.service.id,
             name: appointment.service.name,
             description: appointment.service.description,
-            price: appointment.service.price,
+            price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
           } : null,
           serviceId: appointment.serviceId,
           date: appointment.date,
@@ -144,7 +148,7 @@ export class AppointmentService {
         id: appointment.service.id,
         name: appointment.service.name,
         description: appointment.service.description,
-        price: appointment.service.price,
+        price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
       } : null,
       serviceId: appointment.serviceId,
       date: appointment.date,
@@ -291,7 +295,7 @@ export class AppointmentService {
         service: appointment.service ? {
           id: appointment.service.id,
           name: appointment.service.name,
-          price: appointment.service.price,
+          price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
           description: appointment.service.description,
         } : null,
         date: appointment.date,
@@ -497,7 +501,7 @@ export class AppointmentService {
           service: appointment.service ? {
             id: appointment.service.id,
             name: appointment.service.name,
-            price: appointment.service.price,
+            price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
             description: appointment.service.description,
           } : null,
           date: appointment.date,
@@ -623,7 +627,7 @@ export class AppointmentService {
       service: appointment.service ? {
         id: appointment.service.id,
         name: appointment.service.name,
-        price: appointment.service.price,
+        price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
         description: appointment.service.description,
       } : null,
       date: appointment.date,
@@ -747,7 +751,9 @@ export class AppointmentService {
             name: appointment.barber.name,
             email: appointment.barber.email,
           } : null,
-          service: appointment.service,
+          service: appointment.service
+            ? { ...appointment.service, price: frozenServicePrice(appointment.agreedPrice, appointment.service.price) }
+            : null,
           date: appointment.date,
           time: appointment.time,
           status: appointment.status,
@@ -873,7 +879,7 @@ export class AppointmentService {
       service: appointment.service ? {
         id: appointment.service.id,
         name: appointment.service.name,
-        price: appointment.service.price,
+        price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
         description: appointment.service.description,
       } : null,
       date: appointment.date,
@@ -1072,7 +1078,7 @@ export class AppointmentService {
       service: appointment.service ? {
         id: appointment.service.id,
         name: appointment.service.name,
-        price: appointment.service.price,
+        price: frozenServicePrice(appointment.agreedPrice, appointment.service.price),
         description: appointment.service.description,
       } : null,
       date: appointment.date,

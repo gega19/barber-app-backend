@@ -102,6 +102,7 @@ export const config = {
   pulbot: {
     baseUrl: (process.env.PULBOT_BASE_URL || '').replace(/\/$/, ''),
     apiKey: process.env.PULBOT_API_KEY || '',
+    inboundKey: process.env.PULBOT_INBOUND_KEY || '',
   },
 
   publicApiUrl: process.env.PUBLIC_API_URL || `http://127.0.0.1:${process.env.PORT || '3000'}`,

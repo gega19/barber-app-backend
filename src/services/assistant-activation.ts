@@ -6,7 +6,7 @@ import {
   features,
 } from './pilot-policy';
 
-export const channelFeatures: Feature[] = ['bookings', 'reminders'];
+const channelFeatures: Feature[] = ['bookings', 'reminders'];
 export type Choices = Record<Feature, boolean>;
 export type Channel = {
   connectorId: string | null;
@@ -16,6 +16,29 @@ export type Channel = {
 
 export function emptyChoices(): Choices {
   return { bookings: false, payments: false, reminders: false, summaries: false };
+}
+
+export function choicesOf(row: {
+  bookings: boolean;
+  payments: boolean;
+  reminders: boolean;
+  summaries: boolean;
+} | null): Choices {
+  return row
+    ? { bookings: row.bookings, payments: row.payments, reminders: row.reminders, summaries: row.summaries }
+    : emptyChoices();
+}
+
+export function channelOf(row: {
+  whatsappConnectorId: string | null;
+  whatsappName: string | null;
+  whatsappPreview: boolean;
+} | null): Channel {
+  return {
+    connectorId: row?.whatsappConnectorId ?? null,
+    name: row?.whatsappName ?? null,
+    preview: row?.whatsappPreview ?? false,
+  };
 }
 
 export function externalRef(barberId: string) {

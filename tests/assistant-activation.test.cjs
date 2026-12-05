@@ -2,8 +2,11 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   activationView,
+  channelOf,
+  choicesOf,
   emptyChoices,
   externalRef,
+  barberIdFromRef,
   nextChoices,
 } = require('../src/services/assistant-activation');
 const { initialPolicy } = require('../src/services/pilot-policy');
@@ -42,4 +45,14 @@ test('pagos se activa sin WhatsApp y reservas espera el mismo canal al reconecta
   );
   assert.equal(again.channel.name, 'Local actualizado');
   assert.equal(again.features.filter((item) => item.needsChannel && item.active).length, 1);
+
+  policy.rules.bookings.exclude = ['reservas'];
+  const excluded = activationView(policy, 'reservas', chosen.choices, { connectorId: 'wa-1', name: 'Local', preview: false }, 'soporte@example.test');
+  assert.equal(excluded.features.find((item) => item.key === 'bookings').active, false);
+  assert.equal(barberIdFromRef('bartop:reservas'), 'reservas');
+  assert.equal(barberIdFromRef('otro'), null);
+  assert.deepEqual(choicesOf(null), emptyChoices());
+  assert.equal(choicesOf({ bookings: true, payments: false, reminders: false, summaries: true }).bookings, true);
+  assert.equal(channelOf(null).connectorId, null);
+  assert.equal(channelOf({ whatsappConnectorId: 'wa-1', whatsappName: 'Local', whatsappPreview: true }).preview, true);
 });

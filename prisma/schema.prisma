@@ -263,6 +263,9 @@ model Appointment {
   barberPaymentOptionId  String?  // id de barber_payment_options
   paymentStatus          String?  @default("PENDING") // PENDING, VERIFIED, REJECTED
   paymentProof  String?  // URL del comprobante de pago
+  agreedPrice    Float?
+  agreedCurrency String?
+  chatRequestId  String?  @unique
   notes         String?
   referenceImageUrl String?
   reschedules AppointmentReschedule[]

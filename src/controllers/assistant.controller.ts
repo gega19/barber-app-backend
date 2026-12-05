@@ -3,11 +3,10 @@ import { config } from '../config/env';
 import db from '../config/prisma';
 import { barberForUser } from '../services/barber-account';
 import {
-  Channel,
-  Choices,
   activationView,
   barberIdFromRef,
-  emptyChoices,
+  channelOf,
+  choicesOf,
   externalRef,
   nextChoices,
 } from '../services/assistant-activation';
@@ -19,25 +18,6 @@ const previewConnector = 'local-dev';
 async function policy() {
   const row = await db.pilotRevision.findFirst({ orderBy: { version: 'desc' } });
   return row ? policySchema.parse(row.policy) : initialPolicy();
-}
-
-function choicesOf(row: {
-  bookings: boolean;
-  payments: boolean;
-  reminders: boolean;
-  summaries: boolean;
-} | null): Choices {
-  return row
-    ? { bookings: row.bookings, payments: row.payments, reminders: row.reminders, summaries: row.summaries }
-    : emptyChoices();
-}
-
-function channelOf(row: { whatsappConnectorId: string | null; whatsappName: string | null; whatsappPreview: boolean } | null): Channel {
-  return {
-    connectorId: row?.whatsappConnectorId ?? null,
-    name: row?.whatsappName ?? null,
-    preview: row?.whatsappPreview ?? false,
-  };
 }
 
 async function settingFor(barberId: string) {

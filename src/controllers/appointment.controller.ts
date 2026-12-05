@@ -5,6 +5,7 @@ import prisma from '../config/prisma';
 import { referenceImage, RetentionError } from '../services/retention.service';
 import countryConfigService from '../services/country-config.service';
 import { getTodayYmdInTimezone, parseYmdAsUtcDate, appointmentStorageYmd } from '../utils/timezone';
+import { guestContact } from '../utils/guest-contact';
 
 class AppointmentController {
   async getMyAppointments(req: Request, res: Response): Promise<void> {
@@ -73,12 +74,8 @@ class AppointmentController {
         res.status(400).json({ success: false, message: 'La hora debe tener formato HH:MM' });
         return;
       }
-      const guestName = typeof clientName === 'string' ? clientName.trim() : '';
-      const guestPhone = typeof clientPhone === 'string' ? clientPhone.trim() : '';
-      if ((!userId || clientName !== undefined) &&
-          (guestName.length < 2 || guestName.length > 120 ||
-           !/^\+?[\d\s().-]+$/.test(guestPhone) ||
-           guestPhone.replace(/\D/g, '').length < 7 || guestPhone.replace(/\D/g, '').length > 15)) {
+      const guest = (!userId || clientName !== undefined) ? guestContact(clientName, clientPhone) : null;
+      if ((!userId || clientName !== undefined) && !guest) {
         res.status(400).json({ success: false, message: 'Escribe un nombre y un teléfono válidos para la reserva de invitado' });
         return;
       }
@@ -130,7 +127,7 @@ class AppointmentController {
 
       // Determinar si es una cita de invitado (manual) o de usuario registrado
       // Si se proporciona clientName, asumimos que es una cita manual (guest)
-      const appointmentUserId = guestName ? null : userId;
+      const appointmentUserId = guest ? null : userId;
 
       // Crear la cita
       const appointment = await appointmentService.createAppointment({
@@ -144,8 +141,8 @@ class AppointmentController {
         notes: typeof notes === 'string' ? notes.trim().slice(0, 1000) : undefined,
         referenceImageUrl: referenceImage(referenceImageUrl) ?? undefined,
         clientCurrentTime: clientCurrentTime, // Pasar la hora del cliente
-        clientName: guestName || undefined,
-        clientPhone: guestPhone || undefined,
+        clientName: guest?.name,
+        clientPhone: guest?.phone,
       });
 
       res.status(201).json({
