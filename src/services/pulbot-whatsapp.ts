@@ -37,3 +37,26 @@ export async function confirmWhatsapp(externalRef: string, connectorId: string) 
   if (!match?.id) return null;
   return { id: match.id, name: match.name || 'WhatsApp de atención' };
 }
+
+export async function activateBookingFlow(connectorId: string) {
+  const flowId = config.pulbot.bookingFlowId;
+  const triggerStateId = config.pulbot.bookingTriggerStateId;
+  const replyStateId = config.pulbot.bookingReplyStateId;
+  if (!config.pulbot.apiKey || !flowId || !triggerStateId) return;
+  const headers = {
+    'X-API-Key': config.pulbot.apiKey,
+    'Content-Type': 'application/json',
+  };
+  const stateIds = [triggerStateId, replyStateId].filter(Boolean);
+  const assign = await fetch(`${config.pulbot.baseUrl}/api/v1/flows/${flowId}/states/assign-channel/`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ connector_id: connectorId, state_ids: stateIds }),
+  });
+  if (!assign.ok) return;
+  await fetch(`${config.pulbot.baseUrl}/api/v1/flows/states/${triggerStateId}/production-mode/`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ enabled: true }),
+  });
+}

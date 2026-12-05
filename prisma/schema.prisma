@@ -672,6 +672,7 @@ model AssistantSetting {
   collectionMode       String   @default("none")
   depositPercent       Int?
   holdMinutes          Int      @default(15)
+  greeting             String   @default("")
   updatedAt            DateTime @updatedAt
 
   @@map("assistant_settings")

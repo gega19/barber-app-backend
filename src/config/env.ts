@@ -103,6 +103,9 @@ export const config = {
     baseUrl: (process.env.PULBOT_BASE_URL || '').replace(/\/$/, ''),
     apiKey: process.env.PULBOT_API_KEY || '',
     inboundKey: process.env.PULBOT_INBOUND_KEY || '',
+    bookingFlowId: process.env.PULBOT_BOOKING_FLOW_ID || '',
+    bookingTriggerStateId: process.env.PULBOT_BOOKING_TRIGGER_STATE_ID || '',
+    bookingReplyStateId: process.env.PULBOT_BOOKING_REPLY_STATE_ID || '',
   },
 
   publicApiUrl: process.env.PUBLIC_API_URL || `http://127.0.0.1:${process.env.PORT || '3000'}`,

@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { chatGreeting } from '../services/assistant-greeting';
 import { ChatBookingError, createChatBooking, listChatServices, listChatSlots } from '../services/chat-booking';
 import { authorizePulbot } from '../middleware/pulbot-inbound';
 
@@ -8,6 +9,15 @@ function fail(res: Response, error: unknown) {
     return;
   }
   res.status(500).json({ message: 'No se pudo completar la reserva.' });
+}
+
+export async function profile(req: Request, res: Response) {
+  if (!authorizePulbot(req, res)) return;
+  try {
+    res.json(await chatGreeting(String(req.query.external_ref || '')));
+  } catch (error) {
+    fail(res, error);
+  }
 }
 
 export async function services(req: Request, res: Response) {

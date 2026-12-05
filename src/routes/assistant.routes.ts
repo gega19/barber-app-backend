@@ -8,5 +8,6 @@ router.use(authenticate);
 router.get('/', assistant.getAssistant);
 router.put('/features/:key', assistant.setFeature);
 router.put('/collection', assistant.setCollection);
+router.put('/greeting', assistant.setGreeting);
 router.post('/whatsapp', assistant.beginWhatsapp);
 export default router;

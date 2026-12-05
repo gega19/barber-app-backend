@@ -12,7 +12,8 @@ import {
 } from '../services/assistant-activation';
 import { Feature, decision, features, initialPolicy, policySchema } from '../services/pilot-policy';
 import { acceptCollection, collectionOf } from '../services/booking-terms';
-import { confirmWhatsapp, startWhatsapp } from '../services/pulbot-whatsapp';
+import { acceptGreeting } from '../services/assistant-greeting';
+import { activateBookingFlow, confirmWhatsapp, startWhatsapp } from '../services/pulbot-whatsapp';
 
 const previewConnector = 'local-dev';
 
@@ -29,6 +30,7 @@ function assistantResponse(current: Awaited<ReturnType<typeof policy>>, barberId
   return {
     ...activationView(current, barberId, choicesOf(setting), channelOf(setting), current.supportEmail),
     collection: collectionOf(setting),
+    greeting: setting?.greeting.trim() ?? '',
   };
 }
 
@@ -97,6 +99,30 @@ export async function setCollection(req: Request, res: Response) {
       depositPercent: accepted.percent,
       holdMinutes: accepted.holdMinutes,
     },
+  });
+  res.json(assistantResponse(current, barber.id, saved));
+}
+
+export async function setGreeting(req: Request, res: Response) {
+  const accepted = acceptGreeting(req.body ?? {});
+  if (!accepted.ok) {
+    res.status(accepted.status).json({ message: accepted.message });
+    return;
+  }
+  const barber = await barberForUser(req.user!.userId);
+  if (!barber) {
+    res.sendStatus(403);
+    return;
+  }
+  const current = await policy();
+  if (!decision(current, 'bookings', barber.id).allowed) {
+    res.status(403).json({ message: 'Las reservas por chat no están habilitadas en tu cuenta.' });
+    return;
+  }
+  const saved = await db.assistantSetting.upsert({
+    where: { barberId: barber.id },
+    create: { barberId: barber.id, greeting: accepted.text },
+    update: { greeting: accepted.text },
   });
   res.json(assistantResponse(current, barber.id, saved));
 }
@@ -185,5 +211,12 @@ export async function completeWhatsapp(req: Request, res: Response) {
     create: { barberId, whatsappConnectorId: connectorId, whatsappName: name, whatsappPreview: preview },
     update: { whatsappConnectorId: connectorId, whatsappName: name, whatsappPreview: preview },
   });
+  if (!preview) {
+    try {
+      await activateBookingFlow(connectorId);
+    } catch {
+      // El WhatsApp ya quedó guardado. Activar el flujo no debe deshacer la conexión.
+    }
+  }
   finish(req, res, true);
 }
