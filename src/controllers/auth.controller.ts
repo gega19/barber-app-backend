@@ -271,6 +271,8 @@ export class AuthController {
           data: {
             user: result.user,
             barberId: result.barberId,
+            accessToken: result.accessToken,
+            refreshToken: result.refreshToken,
           },
           message: 'Successfully became a barber',
         });
