@@ -29,7 +29,9 @@ wait_for_db() {
   echo "⏳ Waiting for database to be ready..."
 
   while [ $attempt -le $max_attempts ]; do
-    if npx prisma migrate status > /dev/null 2>&1; then
+    # Solo conexión: `prisma migrate status` sale con error cuando hay
+    # migraciones pendientes y hacía esperar hasta el timeout en cada deploy.
+    if echo "SELECT 1;" | npx prisma db execute --stdin --schema prisma/schema.prisma > /dev/null 2>&1; then
       echo "✅ Database is ready!"
       return 0
     fi
