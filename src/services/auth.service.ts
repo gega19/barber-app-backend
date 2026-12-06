@@ -700,7 +700,7 @@ export class AuthService {
     image?: string;
     workplaceId?: string;
     serviceType?: string;
-  }): Promise<{ user: Omit<User, 'password'>; barberId: string }> {
+  }): Promise<{ user: Omit<User, 'password'>; barberId: string; accessToken: string; refreshToken: string }> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
     });
@@ -720,33 +720,41 @@ export class AuthService {
 
     let barberId = '';
 
-    await prisma.$transaction(async (tx: any) => {
-      // Actualizar el rol del usuario a BARBER cuando se crea el perfil de barbero
-      await tx.user.update({
-        where: { id: userId },
-        data: { role: 'BARBER' },
-      });
+    try {
+      await prisma.$transaction(async (tx: any) => {
+        // Actualizar el rol del usuario a BARBER cuando se crea el perfil de barbero
+        await tx.user.update({
+          where: { id: userId },
+          data: { role: 'BARBER' },
+        });
 
-      const country = (user.country ?? 'VE').toUpperCase();
-      const barber = await tx.barber.create({
-        data: {
-          name: user.name,
-          email: user.email,
-          specialty: data.specialty,
-          specialtyId: data.specialtyId,
-          experienceYears: data.experienceYears,
-          location: data.location,
-          latitude: data.latitude,
-          longitude: data.longitude,
-          image: data.image || user.avatar || '',
-          workplaceId: data.workplaceId,
-          serviceType: data.serviceType,
-          country,
-        },
-      });
+        const country = (user.country ?? 'VE').toUpperCase();
+        const barber = await tx.barber.create({
+          data: {
+            name: user.name,
+            email: user.email,
+            specialty: data.specialty,
+            specialtyId: data.specialtyId,
+            experienceYears: data.experienceYears,
+            location: data.location,
+            latitude: data.latitude,
+            longitude: data.longitude,
+            image: data.image || user.avatar || '',
+            workplaceId: data.workplaceId,
+            serviceType: data.serviceType,
+            country,
+          },
+        });
 
-      barberId = barber.id;
-    });
+        barberId = barber.id;
+      });
+    } catch (error: any) {
+      // Peticiones concurrentes: otra request ya creó el perfil entre el check y el create
+      if (error?.code === 'P2002') {
+        throw new Error('User is already a barber');
+      }
+      throw error;
+    }
 
     const countryForPayments = (user.country ?? 'VE').toUpperCase();
     await barberPaymentSetup.assignDefaultPriceCurrencyIfMissing(barberId, countryForPayments);
@@ -781,7 +789,24 @@ export class AuthService {
       throw new Error('Failed to update user');
     }
 
-    return { user: updatedUser, barberId };
+    // Emitir tokens nuevos: el token anterior aún lleva el rol viejo (no BARBER)
+    const tokenPayload = {
+      userId: updatedUser.id,
+      email: updatedUser.email,
+      role: updatedUser.role.toString(),
+      workplaceId: updatedUser.workplaceId || undefined,
+    };
+    const accessToken = generateAccessToken(tokenPayload);
+    const refreshToken = generateRefreshToken(tokenPayload);
+    await prisma.refreshToken.create({
+      data: {
+        token: refreshToken,
+        userId: updatedUser.id,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+      },
+    });
+
+    return { user: updatedUser, barberId, accessToken, refreshToken };
   }
 
   async deleteAccount(userId: string, password: string): Promise<void> {
