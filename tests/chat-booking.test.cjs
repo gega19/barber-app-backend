@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { acceptChatBooking, inboundAccess, slotOutcome } = require('../src/services/chat-booking');
+const { acceptChatBooking, inboundAccess, slotLabel, slotOutcome } = require('../src/services/chat-booking');
 
 const request = {
   requestId: 'confirm-1',
@@ -51,4 +51,12 @@ test('una confirmación incompleta no llega a reservar', () => {
   assert.equal(acceptChatBooking({ ...valid, time: '9:00' }).ok, false);
   assert.equal(acceptChatBooking({ ...valid, requestId: 'corta' }).ok, false);
   assert.equal(acceptChatBooking({ ...valid, requestId: 'con espacio' }).ok, false);
+});
+
+test('las horas libres se muestran en reloj de 12 horas', () => {
+  assert.equal(slotLabel('00:00'), '12:00 a. m.');
+  assert.equal(slotLabel('09:30'), '9:30 a. m.');
+  assert.equal(slotLabel('12:00'), '12:00 p. m.');
+  assert.equal(slotLabel('17:00'), '5:00 p. m.');
+  assert.equal(slotLabel('23:45'), '11:45 p. m.');
 });
