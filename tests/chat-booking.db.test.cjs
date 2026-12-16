@@ -37,7 +37,7 @@ test('la cita de chat se confirma, conserva el precio y libera el cupo al cancel
     const hours = await db.barberAvailability.count({ where: { barberId: setting.barberId, dayOfWeek: 1, isAvailable: true } });
     assert.ok(hours > 0, 'el barbero activo no tiene horario de lunes');
     const open = await listChatSlots(ref, date);
-    assert.equal(open.slots.includes(time), true);
+    assert.equal(open.slots.some((slot) => slot.time === time), true);
 
     await assert.rejects(
       () => listChatSlots('bartop:', date),
@@ -69,7 +69,7 @@ test('la cita de chat se confirma, conserva el precio y libera el cupo al cancel
     assert.equal(first.status, 'CONFIRMED');
     assert.equal(first.paymentStatus, 'NOT_REQUIRED');
     assert.equal(first.service.price, originalPrice);
-    assert.equal((await listChatSlots(ref, date)).slots.includes(time), false);
+    assert.equal((await listChatSlots(ref, date)).slots.some((slot) => slot.time === time), false);
 
     await db.service.update({ where: { id: serviceId }, data: { price: originalPrice + 15 } });
     const repeated = await createChatBooking({
@@ -112,7 +112,7 @@ test('la cita de chat se confirma, conserva el precio y libera el cupo al cancel
     assert.equal(await db.appointment.count({ where: { chatRequestId: 'prueba-borde-1' } }), 1);
 
     await db.appointment.update({ where: { id: first.id }, data: { status: 'CANCELLED' } });
-    assert.equal((await listChatSlots(ref, date)).slots.includes(time), true);
+    assert.equal((await listChatSlots(ref, date)).slots.some((slot) => slot.time === time), true);
     const reopened = await createChatBooking({
       externalRef: ref,
       serviceId,
