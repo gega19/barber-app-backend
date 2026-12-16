@@ -13,7 +13,7 @@ import {
 import { Feature, decision, features, initialPolicy, policySchema } from '../services/pilot-policy';
 import { acceptCollection, collectionOf } from '../services/booking-terms';
 import { acceptGreeting } from '../services/assistant-greeting';
-import { activateBookingFlow, confirmWhatsapp, startWhatsapp } from '../services/pulbot-whatsapp';
+import { activateBookingFlow, confirmWhatsapp, deactivateBookingFlow, startWhatsapp } from '../services/pulbot-whatsapp';
 
 const previewConnector = 'local-dev';
 
@@ -206,6 +206,10 @@ export async function completeWhatsapp(req: Request, res: Response) {
       return;
     }
   }
+  const previous = await db.assistantSetting.findUnique({
+    where: { barberId },
+    select: { whatsappConnectorId: true, whatsappPreview: true },
+  });
   await db.assistantSetting.upsert({
     where: { barberId },
     create: { barberId, whatsappConnectorId: connectorId, whatsappName: name, whatsappPreview: preview },
@@ -214,8 +218,17 @@ export async function completeWhatsapp(req: Request, res: Response) {
   if (!preview) {
     try {
       await activateBookingFlow(connectorId);
-    } catch {
-      // Keep the saved WhatsApp connection if activating the booking flow fails.
+    } catch (error) {
+      // Keep the saved WhatsApp connection; log so a failed activation is not silent.
+      console.error('[assistant] booking flow activation failed', { barberId, connectorId, error });
+    }
+  }
+  const replaced = previous?.whatsappConnectorId;
+  if (replaced && replaced !== connectorId && !previous.whatsappPreview) {
+    try {
+      await deactivateBookingFlow(replaced);
+    } catch (error) {
+      console.error('[assistant] old WhatsApp still on the booking flow', { barberId, connectorId: replaced, error });
     }
   }
   finish(req, res, true);

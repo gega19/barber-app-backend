@@ -38,25 +38,40 @@ export async function confirmWhatsapp(externalRef: string, connectorId: string) 
   return { id: match.id, name: match.name || 'WhatsApp de atención' };
 }
 
+/**
+ * Adds the barber's WhatsApp to the booking flow's shared trigger.
+ *
+ * Every barber uses the same flow: Pulbot passes it the `external_ref` of the
+ * WhatsApp that received the message and replies through that WhatsApp.
+ * `assign-channel` does not fit: it replaces the trigger's channel (each new
+ * barber pushed out the previous one) and requires the flow to be off.
+ */
 export async function activateBookingFlow(connectorId: string) {
-  const flowId = config.pulbot.bookingFlowId;
+  await setBookingChannel(connectorId, true);
+}
+
+/** Removes one WhatsApp from the shared trigger; other barbers stay active. */
+export async function deactivateBookingFlow(connectorId: string) {
+  await setBookingChannel(connectorId, false);
+}
+
+async function setBookingChannel(connectorId: string, enabled: boolean) {
   const triggerStateId = config.pulbot.bookingTriggerStateId;
-  const replyStateId = config.pulbot.bookingReplyStateId;
-  if (!config.pulbot.apiKey || !flowId || !triggerStateId) return;
-  const headers = {
-    'X-API-Key': config.pulbot.apiKey,
-    'Content-Type': 'application/json',
-  };
-  const stateIds = [triggerStateId, replyStateId].filter(Boolean);
-  const assign = await fetch(`${config.pulbot.baseUrl}/api/v1/flows/${flowId}/states/assign-channel/`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ connector_id: connectorId, state_ids: stateIds }),
-  });
-  if (!assign.ok) return;
-  await fetch(`${config.pulbot.baseUrl}/api/v1/flows/states/${triggerStateId}/production-mode/`, {
-    method: 'PATCH',
-    headers,
-    body: JSON.stringify({ enabled: true }),
-  });
+  if (!config.pulbot.apiKey || !triggerStateId) return;
+  const response = await fetch(
+    `${config.pulbot.baseUrl}/api/v1/flows/states/${triggerStateId}/production-mode/`,
+    {
+      method: 'PATCH',
+      headers: {
+        'X-API-Key': config.pulbot.apiKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ enabled, connector_id: connectorId }),
+    },
+  );
+  if (!response.ok) {
+    const detail = (await response.text().catch(() => '')).slice(0, 300);
+    const action = enabled ? 'activó' : 'desactivó';
+    throw new Error(`Pulbot no ${action} las reservas para este WhatsApp (${response.status}): ${detail}`);
+  }
 }
