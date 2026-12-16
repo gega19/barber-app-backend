@@ -144,11 +144,19 @@ export async function listChatServices(externalRef: string) {
   };
 }
 
+/** "17:00" → "5:00 p. m.": clients read a 12-hour clock; bookings keep HH:MM. */
+export function slotLabel(time: string) {
+  const [hours, minutes] = time.split(':');
+  const hour = Number(hours);
+  return `${hour % 12 || 12}:${minutes} ${hour < 12 ? 'a. m.' : 'p. m.'}`;
+}
+
 export async function listChatSlots(externalRef: string, dateValue: string) {
   const barber = await openBarber(externalRef);
   const date = parseYmdAsUtcDate(dateValue);
   if (!date) throw new ChatBookingError(400, 'Usa una fecha YYYY-MM-DD.');
-  return { date: dateValue, slots: await barberAvailabilityService.getAvailableSlots(barber.id, date) };
+  const times = await barberAvailabilityService.getAvailableSlots(barber.id, date);
+  return { date: dateValue, slots: times.map((time) => ({ time, label: slotLabel(time) })) };
 }
 
 export function acceptChatBooking(input: {
