@@ -199,13 +199,13 @@ export async function menuReply(input: MenuInput, source = liveSource): Promise<
   const catalog = await source.services(input.externalRef);
   const services: Service[] = catalog.services;
   const priced = (service: Service) => money(service.price, catalog.currency);
-  const human: Row = { id: tap.human(), title: 'Hablar con el barbero' };
+  const human: Row = { id: tap.human(), title: 'Escribir al barbero' };
   const step = readTap(input.text);
 
   const askService = (text: string, page = 0) => {
     if (services.length === 0) {
       return buttons(barber.name, 'Todavía no hay servicios para reservar por aquí. ¿Quieres escribirle al barbero?', [
-        [tap.human(), 'Hablar con él'],
+        [tap.human(), 'Escribir al barbero'],
       ]);
     }
     const rows = services.map((service) => ({
@@ -223,15 +223,15 @@ export async function menuReply(input: MenuInput, source = liveSource): Promise<
     })));
     const open = days.filter((day) => day.count > 0);
     if (open.length === 0) {
-      return buttons(barber.name, `${notice}No quedan horas libres en los próximos ${daysAhead} días.`, [
-        [tap.human(), 'Hablar con él'],
+      return buttons(barber.name, `${notice}No quedan cupos en los próximos ${daysAhead} días.`, [
+        [tap.human(), 'Escribir al barbero'],
         [tap.start(), 'Ver servicios'],
       ]);
     }
     const rows = open.map((day) => ({
       id: tap.hours(service.id, day.date),
       title: dayLabel(day.date, barber.today),
-      description: day.count === 1 ? '1 hora libre' : `${day.count} horas libres`,
+      description: day.count === 1 ? '1 cupo' : `${day.count} cupos`,
     }));
     return list(barber.name, `${notice}${service.name} · ${priced(service)}\n¿Para qué día?`, 'Ver días', 'Días con cupo', [
       ...rows,
@@ -243,7 +243,7 @@ export async function menuReply(input: MenuInput, source = liveSource): Promise<
   const askHour = async (service: Service, date: string, page: number, notice = '') => {
     if (!upcomingDates(barber.today).includes(date)) return askDay(service, 'Ese día ya no está disponible.\n\n');
     const { slots } = await source.slots(input.externalRef, date);
-    if (slots.length === 0) return askDay(service, notice || 'Ese día ya no tiene horas libres.\n\n');
+    if (slots.length === 0) return askDay(service, notice || 'Ese día ya no tiene cupos.\n\n');
     const rows = slots.map((slot) => ({ id: tap.confirm(service.id, date, slot.time), title: slot.label }));
     return list(
       barber.name,
@@ -265,16 +265,16 @@ export async function menuReply(input: MenuInput, source = liveSource): Promise<
         return buttons(
           barber.name,
           `Ya tienes una cita con ${barber.name}:\n${upcoming.service} · ${dayLabel(upcoming.date, barber.today)} · ${slotLabel(upcoming.time)}\n\n¿Qué necesitas?`,
-          [[tap.start(), 'Reservar otra'], [tap.human(), 'Hablar con él']],
+          [[tap.start(), 'Reservar otra'], [tap.human(), 'Escribir al barbero']],
         );
       }
     }
-    const hello = barber.greeting || `Hola, qué tal. Te ayudo a agendar tu cita con ${barber.name}.`;
-    return askService(step ? '¿Qué te vas a hacer?' : `${hello}\n\nToca «Ver servicios» y elige uno.`, step?.page ?? 0);
+    const hello = barber.greeting || '¡Hola! ¿Todo bien? ¿Qué servicio te quieres hacer?';
+    return askService(step ? '¿Qué servicio te quieres hacer?' : `${hello}\n\nToca «Ver servicios» y escoge el tuyo.`, step?.page ?? 0);
   }
 
   const service = services.find((item) => item.id === step.serviceId);
-  if (!service) return askService('Ese servicio ya no está disponible. Elige otro:');
+  if (!service) return askService('Ese servicio ya no está disponible. Escoge otro:');
   if (step.name === 'days') return askDay(service);
   if (step.name === 'hours') return askHour(service, step.date, step.page);
 
@@ -285,7 +285,7 @@ export async function menuReply(input: MenuInput, source = liveSource): Promise<
     if (!upcomingDates(barber.today).includes(step.date)) return askHour(service, step.date, 0);
     const { slots } = await source.slots(input.externalRef, step.date);
     if (!slots.some((slot) => slot.time === step.time)) return askHour(service, step.date, 0, taken);
-    return buttons(barber.name, `Revisa tu cita con ${barber.name}:\n${summary}\n\n¿La reservo?`, [
+    return buttons(barber.name, `Revisa tu cita:\n${summary}\n\n¿La reservo?`, [
       [tap.book(service.id, step.date, step.time), 'Sí, reservar'],
       [tap.hours(service.id, step.date), 'Cambiar hora'],
       [tap.start(), 'Empezar de nuevo'],
@@ -313,7 +313,7 @@ export async function menuReply(input: MenuInput, source = liveSource): Promise<
         `Te aparté la hora con ${barber.name}:\n${summary}\n\nPara confirmarla falta el pago de ${money(booking.requiredAmount, catalog.currency)}. Escríbele por aquí para coordinarlo.`,
       );
     }
-    return reply('text', barber.name, `Listo, tu cita con ${barber.name} quedó reservada:\n${summary}\n\n¡Te esperamos!`);
+    return reply('text', barber.name, `¡Listo! Tu cita con ${barber.name} quedó reservada:\n${summary}\n\n¡Nos vemos!`);
   } catch (error) {
     if (error instanceof ChatBookingError && error.status === 409) return askHour(service, step.date, 0, taken);
     throw error;
