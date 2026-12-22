@@ -213,27 +213,28 @@ export async function createChatBooking(input: {
   };
   const day = { gte: startOfUtcDay(date), lte: endOfUtcDay(date) };
 
-  const saved = await db.$transaction(async (tx) => {
-    const read = async () => {
-      const [byRequest, bySlot] = await Promise.all([
-        tx.appointment.findUnique({ where: { chatRequestId: requestId } }),
-        tx.appointment.findFirst({
-          where: { barberId: barber.id, time, date: day, status: { not: 'CANCELLED' } },
-        }),
-      ]);
-      return slotOutcome(requested, held(byRequest), held(bySlot));
-    };
-    const replay = async (id: string) => {
-      const existing = await tx.appointment.findUnique({ where: { id }, include: { service: true } });
-      if (!existing) throw new ChatBookingError(409, 'Ese horario ya no está disponible.');
-      return present(existing, true);
-    };
-    const outcome = await read();
-    if (outcome === 'conflict') throw new ChatBookingError(409, 'Ese horario ya no está disponible.');
-    if (outcome !== 'create') return replay(outcome.replay);
-    const slots = await barberAvailabilityService.getAvailableSlots(barber.id, date);
-    if (!slots.includes(time)) throw new ChatBookingError(409, 'Ese horario ya no está disponible.');
-    try {
+  const read = async (client: Pick<typeof db, 'appointment'>) => {
+    const [byRequest, bySlot] = await Promise.all([
+      client.appointment.findUnique({ where: { chatRequestId: requestId } }),
+      client.appointment.findFirst({
+        where: { barberId: barber.id, time, date: day, status: { not: 'CANCELLED' } },
+      }),
+    ]);
+    return slotOutcome(requested, held(byRequest), held(bySlot));
+  };
+  const replay = async (client: Pick<typeof db, 'appointment'>, id: string) => {
+    const existing = await client.appointment.findUnique({ where: { id }, include: { service: true } });
+    if (!existing) throw new ChatBookingError(409, 'Ese horario ya no está disponible.');
+    return present(existing, true);
+  };
+
+  try {
+    return await db.$transaction(async (tx) => {
+      const outcome = await read(tx);
+      if (outcome === 'conflict') throw new ChatBookingError(409, 'Ese horario ya no está disponible.');
+      if (outcome !== 'create') return replay(tx, outcome.replay);
+      const slots = await barberAvailabilityService.getAvailableSlots(barber.id, date);
+      if (!slots.includes(time)) throw new ChatBookingError(409, 'Ese horario ya no está disponible.');
       const created = await tx.appointment.create({
         data: {
           barberId: barber.id,
@@ -254,16 +255,16 @@ export async function createChatBooking(input: {
         include: { service: true },
       });
       return present(created, false);
-    } catch (error) {
-      if (!isUniqueConstraint(error)) throw error;
-      const again = await read();
-      if (again === 'create' || again === 'conflict') {
-        throw new ChatBookingError(409, 'Ese horario ya no está disponible.');
-      }
-      return replay(again.replay);
+    });
+  } catch (error) {
+    // The failed insert aborts its transaction in Postgres, so the winner is read outside it.
+    if (!isUniqueConstraint(error)) throw error;
+    const again = await read(db);
+    if (again === 'create' || again === 'conflict') {
+      throw new ChatBookingError(409, 'Ese horario ya no está disponible.');
     }
-  });
-  return saved;
+    return replay(db, again.replay);
+  }
 }
 
 export function pulbotInboundStatus(header: string | undefined) {

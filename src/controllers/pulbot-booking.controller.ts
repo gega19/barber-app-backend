@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { chatGreeting } from '../services/assistant-greeting';
 import { ChatBookingError, createChatBooking, listChatServices, listChatSlots } from '../services/chat-booking';
+import { acceptMenu, menuReply, silence } from '../services/chat-menu';
 import { authorizePulbot } from '../middleware/pulbot-inbound';
 
 function fail(res: Response, error: unknown) {
@@ -44,6 +45,17 @@ export async function book(req: Request, res: Response) {
     const booking = await createChatBooking({ ...req.body, externalRef: req.body?.external_ref });
     res.status(booking.replayed ? 200 : 201).json(booking);
   } catch (error) {
+    fail(res, error);
+  }
+}
+
+export async function menu(req: Request, res: Response) {
+  if (!authorizePulbot(req, res)) return;
+  try {
+    const { input, silent } = acceptMenu(req.body);
+    res.json(silent ? silence : await menuReply(input));
+  } catch (error) {
+    if (!(error instanceof ChatBookingError)) console.error('Chat menu failed:', error);
     fail(res, error);
   }
 }
