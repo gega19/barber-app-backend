@@ -86,6 +86,7 @@ async function request(path, actor, method = 'GET', body) {
     await check('the barber can move an owned appointment and read only their agenda', async () => {
       assert.equal((await move(ids.b, barberUser, second, '15:00')).status, 200);
       const agenda = await request(`/retention/agenda/${ids.barber}?date=${second}`, barberUser); assert.equal(agenda.status, 200); assert(agenda.body.data.appointments.some(item => item.id === ids.a)); assert(agenda.body.data.slots.includes('16:00'));
+      const own = agenda.body.data.appointments.find(item => item.id === ids.a); assert.equal(typeof own.userId, 'string'); assert.equal(typeof own.totalPrice, 'number'); assert.equal(own.rewardLabel, null);
       assert.equal((await request(`/retention/agenda/${ids.barber}`, other)).status, 403);
       assert.equal((await request(`/barber-dashboard/${ids.barber}/daily`, other)).status, 403);
       assert.equal((await request(`/barber-dashboard/${ids.barber}/daily`, barberUser)).status, 200);

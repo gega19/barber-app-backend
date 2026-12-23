@@ -162,7 +162,8 @@ class RetentionService {
     ]);
     const nowTime = formatInTimeZone(new Date(), timezone, 'HH:mm');
     return { date: dateYmd, today, nowTime, timezone, currencySymbol: barber.priceCurrency?.symbol ?? country?.currencySymbol ?? '$',
-      slots, appointments: appointments.map(item => ({ id: item.id, time: item.time, status: item.status, clientName: item.user?.name ?? item.clientName ?? 'Invitado', serviceName: item.service?.name ?? 'Servicio general', notes: item.notes, referenceImageUrl: item.referenceImageUrl })),
+      slots, appointments: appointments.map(item => ({ id: item.id, time: item.time, status: item.status, clientName: item.user?.name ?? item.clientName ?? 'Invitado', serviceName: item.service?.name ?? 'Servicio general', notes: item.notes, referenceImageUrl: item.referenceImageUrl,
+        userId: item.userId, clientPhone: item.clientPhone, totalPrice: item.totalPrice, rewardLabel: item.rewardLabel })),
       nextAppointmentId: appointments.find(item => active.includes(item.status) && (dateYmd > today || dateYmd === today && item.time >= nowTime))?.id ?? null };
   }
 }
