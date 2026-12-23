@@ -97,8 +97,8 @@ export async function syncAppointment(appointmentId: string) {
 async function announce(news: { userId: string; barberId: string; barberName: string; stamps: number; won: RewardRule[]; next: RewardRule | null }) {
   const missing = news.next ? news.next.visits - news.stamps : 0;
   const message = news.won.length > 0
-    ? { title: '¡Ganaste un premio!', body: `${rewardLabel(news.won[news.won.length - 1])} con ${news.barberName}. Úsalo al reservar.` }
-    : { title: 'Tienes un sello nuevo', body: `Te ${missing === 1 ? 'falta 1 visita' : `faltan ${missing} visitas`} para tu premio con ${news.barberName}.` };
+    ? { title: '¡Ganaste un premio!', body: `${rewardLabel(news.won[news.won.length - 1])} con ${news.barberName}. Úsalo en tu próxima cita.` }
+    : { title: 'Tienes un sello nuevo', body: `${missing === 1 ? 'Con tu próxima visita' : `Con ${missing} visitas más`} ganas un premio con ${news.barberName}.` };
   await notificationService.sendNotificationToUser(news.userId, { ...message, data: { type: 'loyalty_stamp', barberId: news.barberId } })
     .catch((error) => console.error('[loyalty] No se pudo avisar del sello:', error));
 }
