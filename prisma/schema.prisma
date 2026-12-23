@@ -263,6 +263,10 @@ model Appointment {
   barberPaymentOptionId  String?  // id de barber_payment_options
   paymentStatus          String?  @default("PENDING") // PENDING, VERIFIED, REJECTED
   paymentProof  String?  // URL del comprobante de pago
+  basePrice      Float?   // precio del servicio al reservar
+  discountAmount Float?
+  totalPrice     Float?   // basePrice - discountAmount
+  barberEmailSentAt DateTime?
   agreedPrice    Float?
   agreedCurrency String?
   requiredAmount Float?

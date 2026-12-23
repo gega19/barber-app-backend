@@ -1,0 +1,5 @@
+ALTER TABLE "appointments"
+  ADD COLUMN "basePrice" DOUBLE PRECISION,
+  ADD COLUMN "discountAmount" DOUBLE PRECISION,
+  ADD COLUMN "totalPrice" DOUBLE PRECISION,
+  ADD COLUMN "barberEmailSentAt" TIMESTAMP(3);

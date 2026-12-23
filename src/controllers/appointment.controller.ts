@@ -6,6 +6,7 @@ import prisma from '../config/prisma';
 import { referenceImage, RetentionError } from '../services/retention.service';
 import countryConfigService from '../services/country-config.service';
 import { getTodayYmdInTimezone, parseYmdAsUtcDate, appointmentStorageYmd } from '../utils/timezone';
+import { attendance } from '../services/attendance';
 import { guestContact } from '../utils/guest-contact';
 
 class AppointmentController {
@@ -105,7 +106,7 @@ class AppointmentController {
 
       const barberForTz = await prisma.barber.findUnique({
         where: { id: barberId as string },
-        select: { country: true },
+        select: { country: true, email: true },
       });
       if (!barberForTz) {
         res.status(404).json({
@@ -144,6 +145,7 @@ class AppointmentController {
         clientCurrentTime: clientCurrentTime, // Pasar la hora del cliente
         clientName: guest?.name,
         clientPhone: guest?.phone,
+        bookedByBarber: req.user?.email === barberForTz.email,
       });
 
       res.status(201).json({
@@ -413,7 +415,7 @@ class AppointmentController {
       // Verificar que la cita pertenece a este barbero
       const appointment = await prisma.appointment.findUnique({
         where: { id },
-        select: { barberId: true, status: true },
+        select: { barberId: true, status: true, date: true, barber: { select: { country: true } } },
       });
 
       if (!appointment) {
@@ -429,6 +431,17 @@ class AppointmentController {
           success: false,
           message: 'No tienes permiso para marcar esta cita como atendida',
         });
+        return;
+      }
+
+      const timezone = await countryConfigService.getTimezone(appointment.barber.country);
+      const check = attendance(appointment.status, appointmentStorageYmd(appointment.date), getTodayYmdInTimezone(timezone));
+      if (!check.ok) {
+        res.status(409).json({ success: false, message: check.message });
+        return;
+      }
+      if (check.repeated) {
+        res.status(200).json({ success: true, message: 'Esta cita ya estaba marcada como atendida' });
         return;
       }
 

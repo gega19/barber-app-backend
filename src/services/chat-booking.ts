@@ -7,7 +7,8 @@ import { barberIdFromRef } from './assistant-activation';
 import { assistantView, isActive } from './assistant-access';
 import { guestContact } from '../utils/guest-contact';
 import { isUniqueConstraint } from '../utils/prisma-error';
-import { collectionOf, quoteCollection } from './booking-terms';
+import { collectionOf, priceBooking, quoteCollection } from './booking-terms';
+import { emailBarberAboutBooking } from './booking-email';
 import { appointmentStorageYmd, endOfUtcDay, parseYmdAsUtcDate, startOfUtcDay } from '../utils/timezone';
 
 export class ChatBookingError extends Error {
@@ -229,7 +230,7 @@ export async function createChatBooking(input: {
   };
 
   try {
-    return await db.$transaction(async (tx) => {
+    const saved = await db.$transaction(async (tx) => {
       const outcome = await read(tx);
       if (outcome === 'conflict') throw new ChatBookingError(409, 'Ese horario ya no está disponible.');
       if (outcome !== 'create') return replay(tx, outcome.replay);
@@ -245,6 +246,7 @@ export async function createChatBooking(input: {
           paymentStatus: quoted.holds ? 'PENDING' : 'NOT_REQUIRED',
           clientName: contact.name,
           clientPhone: contact.phone,
+          ...priceBooking(service.price, null),
           agreedPrice: service.price,
           agreedCurrency: barber.priceCurrencyCode,
           requiredAmount: quoted.holds ? quoted.required : null,
@@ -256,6 +258,8 @@ export async function createChatBooking(input: {
       });
       return present(created, false);
     });
+    if (!saved.replayed) void emailBarberAboutBooking(saved.id);
+    return saved;
   } catch (error) {
     // The failed insert aborts its transaction in Postgres, so the winner is read outside it.
     if (!isUniqueConstraint(error)) throw error;

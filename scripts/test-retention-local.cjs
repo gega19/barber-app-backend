@@ -113,12 +113,14 @@ async function request(path, actor, method = 'GET', body) {
       assert.equal(found.body.data.find(item => item.id === ids.barber).preference, null);
     });
     await check('completing a visit schedules the next cut automatically', async () => {
+      const visited = new Date(); visited.setUTCDate(visited.getUTCDate() - 2); visited.setUTCHours(0,0,0,0);
+      await db.appointment.update({ where: { id: ids.b }, data: { date: visited } });
       const result = await request(`/appointments/${ids.b}/attend`, barberUser, 'PUT');
       assert.equal(result.status, 200, JSON.stringify(result.body));
       const saved = await request(path, owner);
-      const expected = new Date(secondDate); expected.setUTCDate(expected.getUTCDate() + 14);
+      const expected = new Date(visited); expected.setUTCDate(expected.getUTCDate() + 14);
       assert.equal(saved.body.data.nextReminderAt.slice(0,10), expected.toISOString().slice(0,10));
-      await db.appointment.update({ where: { id: ids.b }, data: { status: 'PENDING' } });
+      await db.appointment.update({ where: { id: ids.b }, data: { status: 'PENDING', date: secondDate } });
     });
     const completedDate = new Date(); completedDate.setUTCDate(completedDate.getUTCDate() - 30); completedDate.setUTCHours(0,0,0,0);
     ids.completed = (await db.appointment.create({ data: { userId: owner.id, barberId: ids.barber, serviceId: ids.service, barberPaymentOptionId: ids.payment, date: completedDate, time: '10:00', status: 'COMPLETED' } })).id;

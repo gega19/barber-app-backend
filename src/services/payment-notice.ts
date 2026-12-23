@@ -3,6 +3,7 @@ import appointmentService from './appointment.service';
 import { assistantView, isActive } from './assistant-access';
 import { acceptPayment, sameNotice, settleDecision, statusAfterPayment } from './payment-settlement';
 import { amountDue, balanceAfter } from './booking-terms';
+import { emailBarberAboutBooking } from './booking-email';
 import { isUniqueConstraint } from '../utils/prisma-error';
 
 export class PaymentSettlementError extends Error {
@@ -46,7 +47,7 @@ export async function recordPayment(input: {
       if (!sameNotice(existing, accepted)) {
         throw new PaymentSettlementError(409, 'Esa referencia ya se usó para otro cobro.');
       }
-      return { ...present(existing, true), settled: null };
+      return { ...present(existing, true), settled: null, tookDeposit: false };
     }
     const appointment = await tx.appointment.findUnique({
       where: { id: accepted.appointmentId },
@@ -59,7 +60,7 @@ export async function recordPayment(input: {
       paymentStatus: appointment.paymentStatus,
       requiredAmount: appointment.requiredAmount,
       balanceDue: appointment.balanceDue,
-      agreedPrice: appointment.agreedPrice,
+      agreedPrice: appointment.agreedPrice ?? appointment.totalPrice,
       servicePrice: appointment.service?.price ?? null,
     }) : null;
     const decision = settleDecision({
@@ -74,7 +75,7 @@ export async function recordPayment(input: {
     if (decision.outcome === 'applied' && appointment && due != null) {
       const stillOwed = appointment.paymentStatus === 'PARTIAL'
         ? due
-        : appointment.agreedPrice ?? appointment.service?.price ?? due;
+        : appointment.agreedPrice ?? appointment.totalPrice ?? appointment.service?.price ?? due;
       const next = balanceAfter(stillOwed, due);
       settled = next.paymentStatus;
       await tx.appointment.update({
@@ -97,7 +98,7 @@ export async function recordPayment(input: {
         reason: decision.reason,
       },
     });
-    return { ...present(notice, false), settled };
+    return { ...present(notice, false), settled, tookDeposit: Boolean(appointment?.requiredAmount) };
   });
 
   let saved: Awaited<ReturnType<typeof save>>;
@@ -111,12 +112,14 @@ export async function recordPayment(input: {
     if (!sameNotice(existing, accepted)) {
       throw new PaymentSettlementError(409, 'Esa referencia ya se usó para otro cobro.');
     }
-    saved = { ...present(existing, true), settled: null };
+    saved = { ...present(existing, true), settled: null, tookDeposit: false };
   }
   if (saved.outcome === 'applied' && !saved.replayed && saved.settled === 'VERIFIED') {
     await appointmentService.verifyPayment(accepted.appointmentId, true).catch(() => undefined);
   }
-  return saved;
+  const { tookDeposit, ...result } = saved;
+  if (result.outcome === 'applied' && tookDeposit) void emailBarberAboutBooking(accepted.appointmentId);
+  return result;
 }
 
 export function listUnmatchedPayments() {

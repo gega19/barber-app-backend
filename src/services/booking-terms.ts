@@ -4,6 +4,13 @@ export function money(value: number) {
   return Math.round(value * 100) / 100;
 }
 
+/** Mirrors the apps: a fixed amount wins over a percentage, and the total never drops below zero. */
+export function priceBooking(base: number, promotion: { discount: number | null; discountAmount: number | null } | null) {
+  const raw = promotion?.discountAmount ?? base * (promotion?.discount ?? 0) / 100;
+  const discountAmount = money(Math.min(Math.max(raw, 0), base));
+  return { basePrice: money(base), discountAmount, totalPrice: money(base - discountAmount) };
+}
+
 export function collectionOf(row: {
   collectionMode: string;
   depositPercent: number | null;

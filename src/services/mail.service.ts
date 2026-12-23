@@ -1,7 +1,7 @@
 import nodemailer from 'nodemailer';
 import { config } from '../config/env';
 
-function isMailConfigured(): boolean {
+export function isMailConfigured(): boolean {
   return Boolean(
     config.mail.host &&
       config.mail.port &&
@@ -31,6 +31,10 @@ function getTransporter(): nodemailer.Transporter {
   }
 
   return cachedTransporter;
+}
+
+export async function sendMail(message: { to: string; subject: string; text: string; html: string }): Promise<void> {
+  await getTransporter().sendMail({ from: config.mail.from, replyTo: config.mail.from, ...message });
 }
 
 export async function sendPasswordResetCodeEmail(email: string, code: string): Promise<void> {

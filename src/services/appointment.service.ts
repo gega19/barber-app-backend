@@ -12,6 +12,8 @@ import {
   validatePaymentSelectionForBarber,
 } from '../utils/appointment-payment';
 import { statusAfterPayment } from './payment-settlement';
+import { priceBooking } from './booking-terms';
+import { emailBarberAboutBooking } from './booking-email';
 
 function frozenServicePrice(agreedPrice: number | null, currentPrice: number) {
   return agreedPrice ?? currentPrice;
@@ -222,6 +224,7 @@ export class AppointmentService {
     clientCurrentTime?: string | null;
     clientName?: string;
     clientPhone?: string;
+    bookedByBarber?: boolean;
   }) {
     // Validar que se tenga un usuario o nombre de cliente
     if (!data.userId && !data.clientName) {
@@ -234,13 +237,15 @@ export class AppointmentService {
     );
 
     // Usar transacción para prevenir race conditions
-    return await prisma.$transaction(async (tx: any) => {
+    const created = await prisma.$transaction(async (tx: any) => {
+      let servicePrice: number | null = null;
       if (data.serviceId) {
         const service = await tx.service.findFirst({
           where: { id: data.serviceId, barberId: data.barberId },
-          select: { id: true },
+          select: { id: true, price: true },
         });
         if (!service) throw new Error('Servicio no disponible para este barbero');
+        servicePrice = service.price;
       }
       // 1. Verificar que el slot esté disponible
       const availableSlots = await barberAvailabilityService.getAvailableSlots(
@@ -276,6 +281,17 @@ export class AppointmentService {
         );
       }
 
+      const now = new Date();
+      const [priced, promotion] = await Promise.all([
+        tx.barber.findUnique({ where: { id: data.barberId }, select: { price: true } }),
+        tx.promotion.findFirst({
+          where: { barberId: data.barberId, isActive: true, validFrom: { lte: now }, validUntil: { gte: now } },
+          orderBy: { createdAt: 'desc' },
+          select: { discount: true, discountAmount: true },
+        }),
+      ]);
+      const basePrice = servicePrice ?? priced?.price ?? null;
+
       // 3. Crear la cita
       const appointment = await tx.appointment.create({
         data: {
@@ -290,6 +306,7 @@ export class AppointmentService {
           paymentStatus: data.paymentProof ? 'PENDING' : null,
           notes: data.notes || null,
           referenceImageUrl: data.referenceImageUrl || null,
+          ...(basePrice == null ? {} : priceBooking(basePrice, promotion)),
           status: 'PENDING',
           clientName: data.clientName || null,
           clientPhone: data.clientPhone || null,
@@ -430,6 +447,9 @@ export class AppointmentService {
 
       return appointmentData;
     });
+
+    if (!data.bookedByBarber) void emailBarberAboutBooking(created.id);
+    return created;
   }
 
   /**
@@ -876,6 +896,8 @@ export class AppointmentService {
         },
       },
     });
+
+    if (verified && appointment.requiredAmount) void emailBarberAboutBooking(id);
 
     // Enriquecer con datos del usuario del barbero
     const barber = appointment.barber;
