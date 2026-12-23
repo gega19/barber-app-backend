@@ -56,7 +56,7 @@ class StatsService {
 
     // Calculate total revenue from completed appointments
     const totalRevenue = completedAppointments.reduce((sum, appointment) => {
-      return sum + (appointment.service?.price ?? appointment.barber?.price ?? 0);
+      return sum + (appointment.totalPrice ?? appointment.service?.price ?? appointment.barber?.price ?? 0);
     }, 0);
 
     const countries = await prisma.countryConfig.findMany({ select: { code: true, currency: true } });
@@ -64,7 +64,7 @@ class StatsService {
     const totals = new Map<string, number>();
     for (const appointment of completedAppointments) {
       const currency = appointment.barber.priceCurrencyCode || currencyByCountry.get(appointment.barber.country || 'VE') || 'USD';
-      const amount = appointment.service?.price ?? appointment.barber.price ?? 0;
+      const amount = appointment.totalPrice ?? appointment.service?.price ?? appointment.barber.price ?? 0;
       totals.set(currency, (totals.get(currency) || 0) + amount);
     }
     const revenueByCurrency = Array.from(totals, ([currencyCode, amount]) => ({
@@ -184,7 +184,7 @@ class StatsService {
 
     completedAppointments.forEach((appointment) => {
       const monthKey = getUtcMonthKey(appointment.date);
-      const revenue = appointment.service?.price ?? appointment.barber?.price ?? 0;
+      const revenue = appointment.totalPrice ?? appointment.service?.price ?? appointment.barber?.price ?? 0;
       monthMap.set(monthKey, (monthMap.get(monthKey) || 0) + revenue);
     });
 

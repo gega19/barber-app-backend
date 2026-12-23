@@ -454,7 +454,7 @@ export class AuthService {
 
       // Calculate total earnings from completed appointments
       const totalEarnings = completedAppointments.reduce((sum: number, appointment: any) => {
-        return sum + (appointment.barber.price || 0);
+        return sum + (appointment.totalPrice ?? appointment.barber.price ?? 0);
       }, 0);
 
       return {
@@ -486,7 +486,7 @@ export class AuthService {
 
     // Calculate total spent from completed appointments
     const totalSpent = completedAppointments.reduce((sum: number, appointment: any) => {
-      return sum + (appointment.barber.price || 0);
+      return sum + (appointment.totalPrice ?? appointment.barber.price ?? 0);
     }, 0);
 
     return {

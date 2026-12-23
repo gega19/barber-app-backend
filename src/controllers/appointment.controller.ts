@@ -6,6 +6,7 @@ import prisma from '../config/prisma';
 import { referenceImage, RetentionError } from '../services/retention.service';
 import countryConfigService from '../services/country-config.service';
 import { getTodayYmdInTimezone, parseYmdAsUtcDate, appointmentStorageYmd } from '../utils/timezone';
+import { syncQuietly } from '../services/loyalty.service';
 import { attendance } from '../services/attendance';
 import { guestContact } from '../utils/guest-contact';
 
@@ -61,7 +62,7 @@ class AppointmentController {
     try {
       const userId = req.user?.userId;
 
-      const { barberId, serviceId, date, time, paymentMethod, paymentProof, notes, currentTime, clientName, clientPhone, referenceImageUrl } = req.body;
+      const { barberId, serviceId, date, time, paymentMethod, paymentProof, notes, currentTime, clientName, clientPhone, referenceImageUrl, rewardId } = req.body;
 
       // Validaciones
       if (!barberId || !date || !time || !paymentMethod) {
@@ -146,6 +147,7 @@ class AppointmentController {
         clientName: guest?.name,
         clientPhone: guest?.phone,
         bookedByBarber: req.user?.email === barberForTz.email,
+        rewardId: typeof rewardId === 'string' && rewardId ? rewardId : undefined,
       });
 
       res.status(201).json({
@@ -441,6 +443,7 @@ class AppointmentController {
         return;
       }
       if (check.repeated) {
+        await syncQuietly(id);
         res.status(200).json({ success: true, message: 'Esta cita ya estaba marcada como atendida' });
         return;
       }

@@ -29,6 +29,7 @@
     "seed:competition-test": "ts-node scripts/seed-competition-for-test.ts",
     "test:competition": "ts-node scripts/test-competition-flow.ts",
     "test": "echo \"Error: no test specified\" && exit 1",
+    "test:loyalty:local": "node scripts/test-loyalty-local.cjs",
     "test:booking-email:local": "node scripts/test-booking-email-local.cjs",
     "test:booking:local": "node scripts/test-booking-local.cjs",
     "dev:admin": "node scripts/ensure-local-admin.cjs",

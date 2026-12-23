@@ -80,6 +80,7 @@ class MyWorkplaceService {
             },
             select: {
                 status: true,
+                totalPrice: true,
                 service: {
                     select: {
                         price: true
@@ -90,7 +91,7 @@ class MyWorkplaceService {
 
         const totalAppointments = appointments.length;
         const completedAppointments = appointments.filter((a: any) => a.status === 'COMPLETED');
-        const totalRevenue = completedAppointments.reduce((sum: number, a: any) => sum + (a.service?.price || 0), 0);
+        const totalRevenue = completedAppointments.reduce((sum: number, a: any) => sum + (a.totalPrice ?? a.service?.price ?? 0), 0);
 
         return {
             totalAppointments,

@@ -13,6 +13,7 @@ export type BookingEmail = {
   total: string | null;
   discounted: boolean;
   byWhatsApp: boolean;
+  reward?: string | null;
 };
 
 const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -36,6 +37,7 @@ export function bookingEmail(data: BookingEmail, link: string | null) {
     ['Servicio', data.serviceName],
     ['Cuándo', data.when],
     ...(data.total ? [[data.discounted ? 'Total con descuento' : 'Total', data.total] as [string, string]] : []),
+    ...(data.reward ? [['Premio', `${data.reward} (tarjeta de cliente)`] as [string, string]] : []),
     ['Reservó por', data.byWhatsApp ? 'WhatsApp' : 'Bartop'],
   ];
   const text = [
@@ -97,6 +99,7 @@ export async function emailBarberAboutBooking(appointmentId: string, send: typeo
       total: total == null ? null : `${row.barber.priceCurrency?.symbol ?? '$'}${total.toFixed(2)}`,
       discounted: Boolean(row.discountAmount),
       byWhatsApp: Boolean(row.chatRequestId),
+      reward: row.rewardLabel,
     }, appointmentLink(config.publicAppUrl, row.id));
     await send({ to: row.barber.email, ...content });
     return true;

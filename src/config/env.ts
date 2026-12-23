@@ -106,6 +106,8 @@ export const config = {
     bookingTriggerStateId: process.env.PULBOT_BOOKING_TRIGGER_STATE_ID || '',
   },
 
+  // Pilot switch: comma-separated barber ids, or * for everyone. Empty keeps loyalty cards off.
+  loyaltyBarberIds: (process.env.LOYALTY_BARBER_IDS || '').split(',').map((id) => id.trim()).filter(Boolean),
   publicApiUrl: process.env.PUBLIC_API_URL || `http://127.0.0.1:${process.env.PORT || '3000'}`,
   publicAppUrl: (process.env.PUBLIC_APP_URL || 'http://127.0.0.1:4312').replace(/\/$/, ''),
 

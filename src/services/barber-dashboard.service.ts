@@ -175,7 +175,7 @@ export class BarberDashboardService {
     const pending    = appointments.filter(a => a.status === 'PENDING' || a.status === 'CONFIRMED');
     const cancelled  = appointments.filter(a => a.status === 'CANCELLED');
 
-    const revenue = completed.reduce((sum, a) => sum + (a.service?.price ?? 0), 0);
+    const revenue = completed.reduce((sum, a) => sum + (a.totalPrice ?? a.service?.price ?? 0), 0);
 
     return {
       date: usedDateStr,
@@ -193,7 +193,7 @@ export class BarberDashboardService {
         status: a.status,
         clientName: a.user?.name ?? a.clientName ?? 'Cliente Invitado',
         serviceName: a.service?.name ?? null,
-        servicePrice: a.service?.price ?? null,
+        servicePrice: a.totalPrice ?? a.service?.price ?? null,
       })),
     };
   }
@@ -211,7 +211,7 @@ export class BarberDashboardService {
     const completed = appointments.filter(a => a.status === 'COMPLETED');
     const cancelled = appointments.filter(a => a.status === 'CANCELLED');
     const pending   = appointments.filter(a => a.status === 'PENDING' || a.status === 'CONFIRMED');
-    const revenue   = completed.reduce((sum, a) => sum + (a.service?.price ?? 0), 0);
+    const revenue   = completed.reduce((sum, a) => sum + (a.totalPrice ?? a.service?.price ?? 0), 0);
 
     // Mes anterior para comparación
     const prevMonth  = month === 1 ? 12 : month - 1;
@@ -226,7 +226,7 @@ export class BarberDashboardService {
       },
       include: { service: { select: { price: true } } },
     });
-    const prevRevenue = prevAppointments.reduce((sum, a) => sum + (a.service?.price ?? 0), 0);
+    const prevRevenue = prevAppointments.reduce((sum, a) => sum + (a.totalPrice ?? a.service?.price ?? 0), 0);
 
     let revenueVsPrevMonth: number | null = null;
     if (prevRevenue > 0) {
@@ -305,7 +305,7 @@ export class BarberDashboardService {
       appointments.forEach(a => {
         const key = appointmentStorageYmd(a.date);
         const val = map.get(key) ?? { revenue: 0, count: 0 };
-        map.set(key, { revenue: val.revenue + (a.service?.price ?? 0), count: val.count + 1 });
+        map.set(key, { revenue: val.revenue + (a.totalPrice ?? a.service?.price ?? 0), count: val.count + 1 });
       });
 
       const result: RevenueChartPoint[] = [];
@@ -339,7 +339,7 @@ export class BarberDashboardService {
     appointments.forEach(a => {
       const key = getUtcMonthKey(a.date);
       const val = map.get(key) ?? { revenue: 0, count: 0 };
-      map.set(key, { revenue: val.revenue + (a.service?.price ?? 0), count: val.count + 1 });
+      map.set(key, { revenue: val.revenue + (a.totalPrice ?? a.service?.price ?? 0), count: val.count + 1 });
     });
 
     const result: RevenueChartPoint[] = [];
@@ -382,7 +382,7 @@ export class BarberDashboardService {
       serviceMap.set(a.service.id, {
         name: a.service.name,
         count: val.count + 1,
-        revenue: val.revenue + (a.service.price ?? 0),
+        revenue: val.revenue + (a.totalPrice ?? a.service.price ?? 0),
       });
     });
 
@@ -528,7 +528,7 @@ export class BarberDashboardService {
       clientTotals.set(a.userId, {
         name: a.user.name,
         visits: val.visits + 1,
-        spent: val.spent + (a.service?.price ?? 0),
+        spent: val.spent + (a.totalPrice ?? a.service?.price ?? 0),
         lastVisit: val.lastVisit > a.date ? val.lastVisit : a.date,
       });
     });
@@ -749,7 +749,7 @@ export class BarberDashboardService {
         const val = methodMap.get(name) ?? { count: 0, revenue: 0 };
         methodMap.set(name, {
           count: val.count + 1,
-          revenue: val.revenue + (a.service?.price ?? 0),
+          revenue: val.revenue + (a.totalPrice ?? a.service?.price ?? 0),
         });
         return;
       }
@@ -758,7 +758,7 @@ export class BarberDashboardService {
       const val = methodMap.get(name) ?? { count: 0, revenue: 0 };
       methodMap.set(name, {
         count: val.count + 1,
-        revenue: val.revenue + (a.service?.price ?? 0),
+        revenue: val.revenue + (a.totalPrice ?? a.service?.price ?? 0),
       });
     });
 
@@ -812,7 +812,7 @@ export class BarberDashboardService {
     appointments.forEach(a => {
       const dow = getUtcDayOfWeek(a.date);
       const val = map.get(dow) ?? { count: 0, revenue: 0 };
-      map.set(dow, { count: val.count + 1, revenue: val.revenue + (a.service?.price ?? 0) });
+      map.set(dow, { count: val.count + 1, revenue: val.revenue + (a.totalPrice ?? a.service?.price ?? 0) });
     });
 
     return [1, 2, 3, 4, 5, 6, 0].map(dow => {

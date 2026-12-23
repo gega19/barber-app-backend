@@ -48,6 +48,8 @@ model User {
   fcmTokens     FcmToken[]
   favoriteBarbers FavoriteBarber[]
   cutPreferences CutPreference[]
+  loyaltyCards   LoyaltyCard[]
+  loyaltyRewards LoyaltyReward[]
   workplaceId   String?
   workplace     Workplace?     @relation("WorkplaceUsers", fields: [workplaceId], references: [id])
 
@@ -152,6 +154,7 @@ model Barber {
   priceCurrency   SupportedCurrency?   @relation(fields: [priceCurrencyCode], references: [code], onDelete: SetNull)
   paymentOptions  BarberPaymentOption[]
   cutPreferences CutPreference[]
+  loyaltyProgram LoyaltyProgram?
 
   @@map("barbers")
 }
@@ -267,6 +270,9 @@ model Appointment {
   discountAmount Float?
   totalPrice     Float?   // basePrice - discountAmount
   barberEmailSentAt DateTime?
+  rewardLabel    String?  // premio de fidelidad aplicado, tal como se mostró al reservar
+  loyaltyStamp   LoyaltyStamp?
+  loyaltyReward  LoyaltyReward?
   agreedPrice    Float?
   agreedCurrency String?
   requiredAmount Float?
@@ -680,4 +686,80 @@ model AssistantSetting {
   updatedAt            DateTime @updatedAt
 
   @@map("assistant_settings")
+}
+
+model LoyaltyProgram {
+  id         String        @id @default(cuid())
+  barberId   String        @unique
+  isActive   Boolean       @default(true)
+  delivery   String        @default("auto") // auto | manual
+  rewards    Json // [{ visits, type: free|percent, percent, serviceIds }]
+  stampDays  Int? // plazo para completar la tarjeta; null = sin límite
+  rewardDays Int           @default(60)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  barber     Barber        @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  cards      LoyaltyCard[]
+
+  @@map("loyalty_programs")
+}
+
+/// La tarjeta copia las reglas al nacer: cambiar el programa no altera las que ya están en curso.
+model LoyaltyCard {
+  id        String          @id @default(cuid())
+  programId String
+  userId    String?
+  phone     String? // cliente sin cuenta, en formato E.164
+  rewards   Json
+  status    String          @default("ACTIVE") // ACTIVE | COMPLETED | EXPIRED | MERGED
+  expiresAt DateTime?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  program   LoyaltyProgram  @relation(fields: [programId], references: [id], onDelete: Cascade)
+  user      User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stamps    LoyaltyStamp[]
+  prizes    LoyaltyReward[]
+
+  // One ACTIVE card per client is a partial unique index kept in the migration.
+  @@index([programId, status])
+  @@index([userId])
+  @@index([phone])
+  @@map("loyalty_cards")
+}
+
+model LoyaltyStamp {
+  id            String      @id @default(cuid())
+  cardId        String
+  appointmentId String      @unique
+  createdAt     DateTime    @default(now())
+  card          LoyaltyCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([cardId])
+  @@map("loyalty_stamps")
+}
+
+model LoyaltyReward {
+  id            String       @id @default(cuid())
+  cardId        String
+  visits        Int // hito de la tarjeta que lo otorgó
+  barberId      String
+  userId        String?
+  phone         String?
+  type          String // free | percent
+  percent       Int
+  serviceIds    String[] // vacío = cualquier servicio
+  status        String       @default("AVAILABLE") // AVAILABLE | RESERVED | USED
+  expiresAt     DateTime
+  appointmentId String?      @unique
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  card          LoyaltyCard  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user          User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@unique([cardId, visits])
+  @@index([userId, status])
+  @@index([phone])
+  @@map("loyalty_rewards")
 }

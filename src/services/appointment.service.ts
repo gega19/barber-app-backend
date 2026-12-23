@@ -14,9 +14,14 @@ import {
 import { statusAfterPayment } from './payment-settlement';
 import { priceBooking } from './booking-terms';
 import { emailBarberAboutBooking } from './booking-email';
+import { releaseReward, reserveReward, syncQuietly } from './loyalty.service';
 
 function frozenServicePrice(agreedPrice: number | null, currentPrice: number) {
   return agreedPrice ?? currentPrice;
+}
+
+function bookedPrice(row: { basePrice: number | null; discountAmount: number | null; totalPrice: number | null; rewardLabel: string | null }) {
+  return { basePrice: row.basePrice, discountAmount: row.discountAmount, totalPrice: row.totalPrice, rewardLabel: row.rewardLabel };
 }
 
 function publishPaymentChange(appointment: any, appointmentData: object, verified: boolean) {
@@ -135,6 +140,7 @@ export class AppointmentService {
           time: appointment.time,
           status: appointment.status,
           paymentStatus: appointment.paymentStatus,
+          ...bookedPrice(appointment),
         };
       })
     );
@@ -203,6 +209,7 @@ export class AppointmentService {
       time: appointment.time,
       status: appointment.status,
       paymentStatus: appointment.paymentStatus,
+      ...bookedPrice(appointment),
       balanceDue: appointment.balanceDue,
     }));
   }
@@ -225,6 +232,7 @@ export class AppointmentService {
     clientName?: string;
     clientPhone?: string;
     bookedByBarber?: boolean;
+    rewardId?: string;
   }) {
     // Validar que se tenga un usuario o nombre de cliente
     if (!data.userId && !data.clientName) {
@@ -291,6 +299,11 @@ export class AppointmentService {
         }),
       ]);
       const basePrice = servicePrice ?? priced?.price ?? null;
+      // One benefit per booking: a prize replaces the promotion instead of adding to it.
+      const reward = data.rewardId
+        ? await reserveReward(tx, { rewardId: data.rewardId, userId: data.userId ?? null, barberId: data.barberId, serviceId: data.serviceId ?? null, day: startOfUtcDay(data.date) })
+        : null;
+      const benefit = reward ? { discount: reward.percent, discountAmount: null } : promotion;
 
       // 3. Crear la cita
       const appointment = await tx.appointment.create({
@@ -306,7 +319,8 @@ export class AppointmentService {
           paymentStatus: data.paymentProof ? 'PENDING' : null,
           notes: data.notes || null,
           referenceImageUrl: data.referenceImageUrl || null,
-          ...(basePrice == null ? {} : priceBooking(basePrice, promotion)),
+          ...(basePrice == null ? {} : priceBooking(basePrice, benefit)),
+          rewardLabel: reward?.label ?? null,
           status: 'PENDING',
           clientName: data.clientName || null,
           clientPhone: data.clientPhone || null,
@@ -320,6 +334,8 @@ export class AppointmentService {
           service: true,
         },
       });
+
+      if (reward) await tx.loyaltyReward.update({ where: { id: reward.id }, data: { appointmentId: appointment.id } });
 
       // 4. Enriquecer con datos del usuario del barbero
       const barber = appointment.barber;
@@ -368,6 +384,7 @@ export class AppointmentService {
         paymentMethod: appointment.paymentMethod,
         paymentMethodName: paymentMethodName,
         paymentStatus: appointment.paymentStatus,
+        ...bookedPrice(appointment),
         paymentProof: appointment.paymentProof,
         notes: appointment.notes,
       referenceImageUrl: appointment.referenceImageUrl,
@@ -577,6 +594,7 @@ export class AppointmentService {
           paymentMethod: appointment.paymentMethod,
           paymentMethodName: paymentMethodName,
           paymentStatus: appointment.paymentStatus,
+          ...bookedPrice(appointment),
           paymentProof: appointment.paymentProof,
           notes: appointment.notes,
       referenceImageUrl: appointment.referenceImageUrl,
@@ -703,6 +721,7 @@ export class AppointmentService {
       paymentMethod: appointment.paymentMethod,
       paymentMethodName: paymentMethodName,
       paymentStatus: appointment.paymentStatus,
+      ...bookedPrice(appointment),
       balanceDue: appointment.balanceDue,
       paymentProof: appointment.paymentProof,
       notes: appointment.notes,
@@ -828,6 +847,7 @@ export class AppointmentService {
           paymentMethod: appointment.paymentMethod,
           paymentMethodName: paymentMethodName,
           paymentStatus: appointment.paymentStatus,
+          ...bookedPrice(appointment),
           paymentProof: appointment.paymentProof,
           notes: appointment.notes,
       referenceImageUrl: appointment.referenceImageUrl,
@@ -960,6 +980,7 @@ export class AppointmentService {
       paymentMethod: appointment.paymentMethod,
       paymentMethodName: paymentMethodName,
       paymentStatus: appointment.paymentStatus,
+      ...bookedPrice(appointment),
       balanceDue: appointment.balanceDue,
       paymentProof: appointment.paymentProof,
       notes: appointment.notes,
@@ -1096,6 +1117,7 @@ export class AppointmentService {
       paymentMethod: appointment.paymentMethod,
       paymentMethodName: paymentMethodName,
       paymentStatus: appointment.paymentStatus,
+      ...bookedPrice(appointment),
       balanceDue: appointment.balanceDue,
       paymentProof: appointment.paymentProof,
       notes: appointment.notes,
@@ -1192,6 +1214,7 @@ export class AppointmentService {
     if (data.status === 'COMPLETED' && oldAppointment?.status !== 'COMPLETED' && appointment.userId) {
       await retentionService.scheduleNextCut(appointment.userId, appointment.barberId);
     }
+    if (data.status && data.status !== oldAppointment?.status) await syncQuietly(id);
     return appointmentData;
   }
 
@@ -1225,6 +1248,7 @@ export class AppointmentService {
 
     const dateTimeStr = formatDateTimeInSpanish(appointment.date, appointment.time);
 
+    await releaseReward(id);
     await prisma.appointment.delete({
       where: { id },
     });
