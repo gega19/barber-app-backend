@@ -95,6 +95,15 @@ async function main() {
       const again = await book(users.ana, '11:00', prize.id); assert.equal(again.status, 201, again.message);
       prize.booking = again.data.id;
     });
+    await check('a visit paid with a prize cannot move past its expiry', async () => {
+      await db.barberAvailabilityException.create({ data: { barberId: pilot, date: day(5), isAvailable: true, startTime: '08:00', endTime: '18:00' } });
+      const move = () => call(`/appointments/${prize.booking}/reschedule`, users.ana, 'PUT', { date: day(5).toISOString().slice(0, 10), time: '11:00' });
+      const { expiresAt } = await db.loyaltyReward.findUnique({ where: { id: prize.id } });
+      await db.loyaltyReward.update({ where: { id: prize.id }, data: { expiresAt: day(4) } });
+      assert.equal((await move()).status, 409);
+      await db.loyaltyReward.update({ where: { id: prize.id }, data: { expiresAt } });
+      const moved = await move(); assert.equal(moved.status, 200, moved.message);
+    });
     await check('attending the free visit spends the prize, gives no stamp and earns no revenue', async () => {
       await db.appointment.update({ where: { id: prize.booking }, data: { date: day(-1) } });
       const revenue = async () => (await call(`/barber-dashboard/${pilot}/daily?date=${day(-1).toISOString().slice(0, 10)}`, users.barber)).data;

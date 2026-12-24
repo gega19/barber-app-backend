@@ -53,13 +53,16 @@ export function lastVisit(rules: RewardRule[]) {
   return rules[rules.length - 1].visits;
 }
 
+/** The booking day has to fall within the prize's validity, both when booking and when moving the visit. */
+export const lastsUntil = (reward: { expiresAt: Date }, day: Date) => day <= reward.expiresAt;
+
 export function rewardProblem(
   reward: { status: string; expiresAt: Date; serviceIds: string[] },
   booking: { serviceId: string | null; day: Date; now: Date },
 ) {
   if (reward.status !== 'AVAILABLE') return 'Ese premio ya está en uso.';
   if (reward.expiresAt <= booking.now) return 'Ese premio ya venció.';
-  if (booking.day > reward.expiresAt) return 'Elige una fecha antes de que venza tu premio.';
+  if (!lastsUntil(reward, booking.day)) return 'Elige una fecha antes de que venza tu premio.';
   if (reward.serviceIds.length > 0 && (!booking.serviceId || !reward.serviceIds.includes(booking.serviceId))) {
     return 'Tu premio no cubre ese servicio.';
   }

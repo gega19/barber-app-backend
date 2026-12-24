@@ -270,7 +270,7 @@ model Appointment {
   discountAmount Float?
   totalPrice     Float?   // basePrice - discountAmount
   barberEmailSentAt DateTime?
-  rewardLabel    String?  // premio de fidelidad aplicado, tal como se mostró al reservar
+  rewardLabel    String?  // loyalty prize applied, as shown when booking
   loyaltyStamp   LoyaltyStamp?
   loyaltyReward  LoyaltyReward?
   agreedPrice    Float?
@@ -694,7 +694,7 @@ model LoyaltyProgram {
   isActive   Boolean       @default(true)
   delivery   String        @default("auto") // auto | manual
   rewards    Json // [{ visits, type: free|percent, percent, serviceIds }]
-  stampDays  Int? // plazo para completar la tarjeta; null = sin límite
+  stampDays  Int? // days to complete the card; null = no limit
   rewardDays Int           @default(60)
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
@@ -704,12 +704,12 @@ model LoyaltyProgram {
   @@map("loyalty_programs")
 }
 
-/// La tarjeta copia las reglas al nacer: cambiar el programa no altera las que ya están en curso.
+/// Copies the rules when created, so changing the program never alters a card in use.
 model LoyaltyCard {
   id        String          @id @default(cuid())
   programId String
   userId    String?
-  phone     String? // cliente sin cuenta, en formato E.164
+  phone     String? // client without an account, E.164
   rewards   Json
   status    String          @default("ACTIVE") // ACTIVE | COMPLETED | EXPIRED | MERGED
   expiresAt DateTime?
@@ -742,13 +742,13 @@ model LoyaltyStamp {
 model LoyaltyReward {
   id            String       @id @default(cuid())
   cardId        String
-  visits        Int // hito de la tarjeta que lo otorgó
+  visits        Int // card milestone that granted it
   barberId      String
   userId        String?
   phone         String?
   type          String // free | percent
   percent       Int
-  serviceIds    String[] // vacío = cualquier servicio
+  serviceIds    String[] // empty = any service
   status        String       @default("AVAILABLE") // AVAILABLE | RESERVED | USED
   expiresAt     DateTime
   appointmentId String?      @unique

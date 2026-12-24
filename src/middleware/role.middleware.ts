@@ -4,10 +4,9 @@ import prisma from '../config/prisma';
 export type UserRole = 'ADMIN' | 'CLIENT' | 'USER' | 'BARBERSHOP' | 'BARBER';
 
 /**
- * Middleware para verificar que el usuario tenga uno de los roles permitidos.
- * Si el rol del token no está permitido, se consulta el rol actual en BD:
- * un token emitido antes de un cambio de rol (p. ej. become-barber) sigue
- * llevando el rol viejo hasta que se refresca.
+ * Allows the request when the user holds one of the given roles.
+ * A token issued before a role change (e.g. become-barber) keeps the old role
+ * until it is refreshed, so the stored role is checked before refusing.
  */
 export const requireRole = (...allowedRoles: UserRole[]) => {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {

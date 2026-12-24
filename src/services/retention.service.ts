@@ -8,6 +8,7 @@ import { appointmentStorageYmd, endOfUtcDay, getAppointmentDateTimeInTz, getToda
 import { formatInTimeZone } from 'date-fns-tz';
 import { emitToBarberRoom } from '../socket/socket.server';
 import { AppointmentUpdatedData } from '../socket/socket.types';
+import { lastsUntil } from './loyalty-rules';
 
 export class RetentionError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -108,7 +109,7 @@ class RetentionService {
     let rescheduled = false;
     const changed = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT "id" FROM "appointments" WHERE "id" = ${id} FOR UPDATE`;
-      const appointment = await tx.appointment.findUnique({ where: { id }, include: { barber: { select: { email: true, country: true } } } });
+      const appointment = await tx.appointment.findUnique({ where: { id }, include: { barber: { select: { email: true, country: true } }, loyaltyReward: { select: { expiresAt: true } } } });
       if (!appointment) throw new RetentionError(404, 'Cita no encontrada');
       const actor = await tx.user.findUnique({ where: { id: actorId } });
       if (!actor || (appointment.userId !== actorId && appointment.barber.email !== actor.email && actor.role !== 'ADMIN')) throw new RetentionError(403, 'No tienes permiso para cambiar esta cita');
@@ -117,6 +118,7 @@ class RetentionService {
       if (getAppointmentDateTimeInTz(appointment.date, appointment.time, timezone).getTime() <= Date.now()) throw new RetentionError(409, 'Esta cita ya pasó y no se puede reprogramar');
       if (getAppointmentDateTimeInTz(date, time, timezone).getTime() <= Date.now()) throw new RetentionError(400, 'Elige un horario futuro');
       if (appointmentStorageYmd(appointment.date) === dateYmd && appointment.time === time) return appointment;
+      if (appointment.loyaltyReward && !lastsUntil(appointment.loyaltyReward, date)) throw new RetentionError(409, 'Esta cita usa un premio que vence antes de esa fecha. Elige un día más cercano.');
       const slots = await availability.getAvailableSlots(appointment.barberId, date);
       if (!slots.includes(time)) throw new RetentionError(409, 'Ese horario ya no está disponible. Tu cita original sigue reservada.');
       rescheduled = true;

@@ -722,7 +722,6 @@ export class AuthService {
 
     try {
       await prisma.$transaction(async (tx: any) => {
-        // Actualizar el rol del usuario a BARBER cuando se crea el perfil de barbero
         await tx.user.update({
           where: { id: userId },
           data: { role: 'BARBER' },
@@ -749,7 +748,7 @@ export class AuthService {
         barberId = barber.id;
       });
     } catch (error: any) {
-      // Peticiones concurrentes: otra request ya creó el perfil entre el check y el create
+      // A concurrent request created the profile between the check and the insert.
       if (error?.code === 'P2002') {
         throw new Error('User is already a barber');
       }
@@ -789,7 +788,7 @@ export class AuthService {
       throw new Error('Failed to update user');
     }
 
-    // Emitir tokens nuevos: el token anterior aún lleva el rol viejo (no BARBER)
+    // The previous token still carries the old role.
     const tokenPayload = {
       userId: updatedUser.id,
       email: updatedUser.email,
